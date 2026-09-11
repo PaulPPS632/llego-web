@@ -1,0 +1,4 @@
+-- El catálogo de líneas, rutas y sentidos se aplica como migración
+-- (20260911120100_catalogo_rutas.sql) porque también hace falta en el proyecto
+-- remoto, donde seed.sql no se ejecuta. Deja este archivo para datos de prueba
+-- que solo quieras en local: `supabase db reset` lo corre al final.

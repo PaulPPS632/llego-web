@@ -1,26 +1,165 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/*
+ * LLEGO · sistema visual
+ *
+ * La referencia es la señalética del corredor: placas de ruta con el número
+ * grande, un lomo del color de la línea y filas separadas por filetes. De ahí
+ * vienen las decisiones: Barlow (nace de la señalización vial) para el texto,
+ * Barlow Condensed para los números de ruta, cero sombras y esquinas casi
+ * rectas salvo en los controles.
+ *
+ * El tema se resuelve con tokens. `[data-theme]` en <html> gana siempre; sin
+ * ese atributo manda la preferencia del sistema.
+ */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root {
+  color-scheme: light;
+
+  /* Papel y superficies */
+  --paper: oklch(0.974 0.011 300);
+  --surface: oklch(1 0 0);
+  --surface-muted: oklch(0.958 0.016 300);
+  --surface-sunken: oklch(0.945 0.02 300);
+
+  /* Filetes */
+  --hairline: oklch(0.897 0.021 300);
+  --hairline-strong: oklch(0.826 0.032 300);
+
+  /* Tinta */
+  --ink: oklch(0.255 0.055 300);
+  --ink-muted: oklch(0.492 0.043 300);
+  --ink-faint: oklch(0.63 0.032 300);
+
+  /* Morado LLEGO */
+  --brand: oklch(0.512 0.238 296);
+  --brand-strong: oklch(0.44 0.221 296);
+  --brand-soft: oklch(0.941 0.041 296);
+  --on-brand: oklch(0.99 0.008 296);
+
+  --ring: oklch(0.512 0.238 296);
+  --star: oklch(0.66 0.16 62);
+  --danger: oklch(0.552 0.191 25);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --paper: oklch(0.168 0.033 300);
+    --surface: oklch(0.212 0.038 300);
+    --surface-muted: oklch(0.252 0.041 300);
+    --surface-sunken: oklch(0.145 0.03 300);
+
+    --hairline: oklch(0.305 0.042 300);
+    --hairline-strong: oklch(0.402 0.052 300);
+
+    --ink: oklch(0.955 0.015 300);
+    --ink-muted: oklch(0.758 0.031 300);
+    --ink-faint: oklch(0.63 0.032 300);
+
+    --brand: oklch(0.752 0.157 296);
+    --brand-strong: oklch(0.832 0.126 296);
+    --brand-soft: oklch(0.302 0.083 296);
+    --on-brand: oklch(0.17 0.049 296);
+
+    --ring: oklch(0.752 0.157 296);
+    --star: oklch(0.79 0.15 74);
+    --danger: oklch(0.702 0.166 25);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: oklch(0.168 0.033 300);
+  --surface: oklch(0.212 0.038 300);
+  --surface-muted: oklch(0.252 0.041 300);
+  --surface-sunken: oklch(0.145 0.03 300);
+
+  --hairline: oklch(0.305 0.042 300);
+  --hairline-strong: oklch(0.402 0.052 300);
+
+  --ink: oklch(0.955 0.015 300);
+  --ink-muted: oklch(0.758 0.031 300);
+  --ink-faint: oklch(0.63 0.032 300);
+
+  --brand: oklch(0.752 0.157 296);
+  --brand-strong: oklch(0.832 0.126 296);
+  --brand-soft: oklch(0.302 0.083 296);
+  --on-brand: oklch(0.17 0.049 296);
+
+  --ring: oklch(0.752 0.157 296);
+  --star: oklch(0.79 0.15 74);
+  --danger: oklch(0.702 0.166 25);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-sunken: var(--surface-sunken);
+
+  --color-hairline: var(--hairline);
+  --color-hairline-strong: var(--hairline-strong);
+
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+
+  --color-star: var(--star);
+  --color-danger: var(--danger);
+
+  --font-sans: var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-barlow-condensed), var(--font-barlow),
+    ui-sans-serif, sans-serif;
+
+  --radius-plate: 0.375rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--hairline);
+  }
+
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* El número de ruta es el elemento tipográfico principal: condensado, en
+     cifras de ancho fijo para que los nombres queden alineados. */
+  .route-number {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    font-feature-settings: "ss01";
+  }
+
+  ::selection {
+    background-color: var(--brand);
+    color: var(--on-brand);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
