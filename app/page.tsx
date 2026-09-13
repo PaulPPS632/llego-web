@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { getSessionUser } from "@/lib/auth";
+import { lineHref } from "@/lib/route-filter";
 import { groupByLine, plural } from "@/lib/route-model";
 import { listRoutes } from "@/lib/routes";
 import { pageShell, primaryButton, secondaryButton } from "@/lib/ui";
@@ -70,11 +71,14 @@ export default async function HomePage() {
           >
             Empieza por tu línea
           </h2>
+          <p className="mt-1 text-sm text-ink-muted">
+            Entras al listado con esa línea ya filtrada.
+          </p>
           <ul className="mt-3">
             {groups.map(({ line, routes: lineRoutes }) => (
               <li key={line.id}>
                 <Link
-                  href="/rutas"
+                  href={lineHref(line.id)}
                   className="flex items-stretch gap-3 border-b border-hairline py-3 transition-colors hover:bg-surface-muted"
                 >
                   <span

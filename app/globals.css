@@ -165,6 +165,35 @@
 }
 
 /*
+ * Logotipo.
+ *
+ * Fuera de `@layer base` y sin utilidades de Tailwind a propósito: el par de
+ * imágenes se intercambia por tema y la regla tiene que ganarle a cualquier
+ * clase que le llegue al componente desde fuera.
+ */
+.logo-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .logo-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .logo-dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .logo-dark {
+    display: block;
+  }
+}
+
+/*
  * Controles de MapLibre.
  *
  * maplibre-gl.css llega sin capas, así que gana a cualquier regla dentro de

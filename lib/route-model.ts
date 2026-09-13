@@ -54,6 +54,15 @@ export function matchesQuery(route: RoutePlateData, query: string): boolean {
   );
 }
 
+/**
+ * Nombre corto de la línea, para los chips del filtro: "Línea Roja" → "Roja".
+ * El grupo ya se llama "Línea", repetirlo en cada chip solo gasta ancho. Si el
+ * nombre no lleva el prefijo se devuelve entero.
+ */
+export function shortLineName(line: RouteLine): string {
+  return line.name.replace(/^l[ií]nea\s+/i, "");
+}
+
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }

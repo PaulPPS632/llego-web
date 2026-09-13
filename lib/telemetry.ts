@@ -200,8 +200,19 @@ export async function fetchBusFeed(
   if (batchAvailable.value) {
     const response = await callUpstream("/v1/buses", search);
 
-    if (response.status === 404 && routeIds.length === 0) {
-      // Sin `rutas` no puede ser una ruta desconocida: el endpoint no existe.
+    // Dos 404 muy distintos: FastAPI responde `Not Found` cuando la ruta HTTP no
+    // existe (despliegue sin /v1/buses) y un mensaje propio cuando la ruta de bus
+    // no está en el catálogo. Confundirlos deja la web en error en vez de
+    // degradar a las llamadas por ruta.
+    const missingEndpoint =
+      response.status === 404 &&
+      (await response
+        .clone()
+        .json()
+        .then((body) => body?.detail === "Not Found")
+        .catch(() => false));
+
+    if (missingEndpoint) {
       batchAvailable = { value: false, until: now + BATCH_PROBE_TTL_MS };
     } else {
       if (response.status === 404) {

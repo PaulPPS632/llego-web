@@ -22,7 +22,7 @@ export async function SiteHeader({
           className="order-1 rounded-plate"
           aria-label="LLEGO, inicio"
         >
-          <Logo className="text-[1.375rem] leading-none" />
+          <Logo height={28} />
         </Link>
 
         <MainNav className="order-3 basis-full sm:order-2 sm:mr-auto sm:basis-auto" />
