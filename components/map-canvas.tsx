@@ -1,0 +1,227 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+import "maplibre-gl/dist/maplibre-gl.css";
+import { setWorkerUrl } from "maplibre-gl";
+import type { GeoJSONSource, MapLibreEvent } from "maplibre-gl";
+import {
+  Layer,
+  Map,
+  NavigationControl,
+  ScaleControl,
+  Source,
+  type MapRef,
+} from "@vis.gl/react-maplibre";
+
+import {
+  TWEEN_MS,
+  busFrames,
+  interpolateFrames,
+  toFeatureCollection,
+  type BusFrame,
+} from "@/lib/bus-features";
+import {
+  BUS_SOURCE_ID,
+  INITIAL_VIEW,
+  LOCATION_SOURCE_ID,
+  MAP_BACKDROP,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  STYLE_URLS,
+  arrowImage,
+  busLayers,
+  locationLayers,
+  type Theme,
+} from "@/lib/map-style";
+import type { RouteSnapshot } from "@/lib/telemetry-model";
+import { resolvedTheme, subscribeResolvedTheme } from "@/lib/theme-client";
+
+// Desde la v6 MapLibre resuelve su worker desde `import.meta.url`, que en un
+// bundle apunta al chunk y no a node_modules. scripts/copy-maplibre-worker.mjs
+// deja los archivos en public/maplibre/ y aquí se le dice dónde buscarlos.
+setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+
+const EMPTY = toFeatureCollection([]);
+
+export function MapCanvas({
+  snapshots,
+  colors,
+  fallbackColor,
+  position,
+}: {
+  snapshots: RouteSnapshot[];
+  colors: Record<string, string>;
+  fallbackColor: string;
+  /** Posición del usuario, si la compartió. Fuente aparte de la de buses. */
+  position: { lat: number; lon: number } | null;
+}) {
+  const mapRef = useRef<MapRef | null>(null);
+  // El tema vive en el DOM (`color-scheme`, que globals.css resuelve para los
+  // tres estados), así que se lee como store externo en vez de copiarlo a
+  // estado desde un efecto.
+  const theme = useSyncExternalStore<Theme>(
+    subscribeResolvedTheme,
+    resolvedTheme,
+    () => "light",
+  );
+  const [ready, setReady] = useState(false);
+  const [broken, setBroken] = useState(false);
+
+  // El bucle de animación no pasa por React: interpolar a 60 fps con setState
+  // sería un render por frame. React crea las capas; las refs mueven los datos.
+  const previous = useRef<Map<string, BusFrame>>(new window.Map());
+  const target = useRef<Map<string, BusFrame>>(new window.Map());
+  const tweenStart = useRef(0);
+  const latest = useRef(EMPTY);
+  // La cámara sobrevive al remonte por tema (ver `key` más abajo). Va en estado
+  // y no en un ref porque `initialViewState` se lee durante el render; como su
+  // nombre dice, solo se aplica al montar, así que actualizarla no mueve el mapa.
+  const [view, setView] = useState(INITIAL_VIEW);
+
+  const paint = useCallback(() => {
+    const source = mapRef.current?.getMap().getSource(BUS_SOURCE_ID) as
+      | GeoJSONSource
+      | undefined;
+    if (!source) return;
+    source.setData(latest.current);
+  }, []);
+
+  // Nuevas posiciones: la anterior pasa a ser el origen del deslizamiento.
+  useEffect(() => {
+    previous.current = interpolateFrames(
+      previous.current,
+      target.current,
+      (Date.now() - tweenStart.current) / TWEEN_MS,
+    ).reduce((map, frame) => map.set(frame.key, frame), new window.Map<string, BusFrame>());
+    target.current = busFrames(snapshots, colors, fallbackColor);
+    tweenStart.current = Date.now();
+  }, [snapshots, colors, fallbackColor]);
+
+  useEffect(() => {
+    if (!ready) return;
+
+    // globals.css:157 apaga las transiciones CSS, pero no un bucle rAF sobre un
+    // canvas: hay que respetarlo a mano.
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    let stopped = false;
+
+    const tick = () => {
+      if (stopped) return;
+      const t = motion.matches ? 1 : (Date.now() - tweenStart.current) / TWEEN_MS;
+      latest.current = toFeatureCollection(
+        interpolateFrames(previous.current, target.current, Math.min(t, 1)),
+      );
+      paint();
+      // Con el deslizamiento terminado no hace falta seguir repintando.
+      frame = window.requestAnimationFrame(t < 1 && !document.hidden ? tick : idle);
+    };
+
+    const idle = () => {
+      if (stopped) return;
+      if (!document.hidden && Date.now() - tweenStart.current < TWEEN_MS) tick();
+      else frame = window.requestAnimationFrame(idle);
+    };
+
+    tick();
+    return () => {
+      stopped = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [ready, paint, snapshots]);
+
+  const onLoad = useCallback(
+    (event: MapLibreEvent) => {
+      const map = event.target;
+      if (!map.hasImage("bus-arrow")) {
+        // SDF: una sola imagen teñida por `icon-color` sirve a los cuatro
+        // colores de línea. Sin esto haría falta un sprite por color.
+        try {
+          map.addImage("bus-arrow", arrowImage(), { sdf: true });
+        } catch {
+          // Sin icono quedan los círculos de color, que ya identifican la ruta.
+        }
+      }
+      map.setPaintProperty("background", "background-color", MAP_BACKDROP[theme]);
+      setReady(true);
+      paint();
+    },
+    [paint, theme],
+  );
+
+  // Reinyecta los datos cuando el estilo se recarga por su cuenta (por ejemplo
+  // al recuperar la conexión): `setData` es imperativo y no lo repone React.
+  const onStyleData = useCallback(() => paint(), [paint]);
+
+  if (broken) {
+    return (
+      <p
+        role="status"
+        className="flex h-full items-center justify-center rounded-plate border border-dashed border-hairline-strong px-4 py-8 text-center text-ink-muted"
+      >
+        Tu dispositivo no puede mostrar el mapa. La lista de buses de abajo
+        sigue funcionando.
+      </p>
+    );
+  }
+
+  return (
+    <Map
+      // Remontar al cambiar de tema, en vez de dejar que `setStyle` cambie el
+      // estilo en caliente: eso destruye sources y capas, y react-maplibre no
+      // las repone (comprobado: el mapa se queda vacío mientras los datos
+      // siguen llegando). El precio es volver a pedir los teselados, que en un
+      // cambio de tema es algo que pasa una vez cada mucho.
+      key={theme}
+      ref={mapRef}
+      mapStyle={STYLE_URLS[theme]}
+      initialViewState={view}
+      onMoveEnd={(event) => {
+        const center = event.target.getCenter();
+        setView({
+          longitude: center.lng,
+          latitude: center.lat,
+          zoom: event.target.getZoom(),
+        });
+      }}
+      minZoom={MIN_ZOOM}
+      maxZoom={MAX_ZOOM}
+      // Un mapa 2D de buses no necesita inclinación, y la rotación accidental
+      // con dos dedos desorienta más de lo que aporta.
+      dragRotate={false}
+      touchPitch={false}
+      pitchWithRotate={false}
+      renderWorldCopies={false}
+      onLoad={onLoad}
+      onStyleData={onStyleData}
+      onError={(event) => {
+        if (/webgl/i.test(event.error?.message ?? "")) setBroken(true);
+      }}
+      style={{ width: "100%", height: "100%" }}
+    >
+      <NavigationControl position="top-right" showCompass={false} />
+      <ScaleControl position="bottom-left" unit="metric" />
+      <Source id={BUS_SOURCE_ID} type="geojson" data={EMPTY}>
+        {busLayers(theme).map((layer) => (
+          <Layer key={layer.id} {...layer} />
+        ))}
+      </Source>
+      {position ? (
+        <Source
+          id={LOCATION_SOURCE_ID}
+          type="geojson"
+          data={{
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [position.lon, position.lat] },
+            properties: {},
+          }}
+        >
+          {locationLayers().map((layer) => (
+            <Layer key={layer.id} {...layer} />
+          ))}
+        </Source>
+      ) : null}
+    </Map>
+  );
+}

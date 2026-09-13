@@ -136,18 +136,98 @@ app/
   cuenta/               perfil y cierre de sesión
   login/                entrada con Google
   auth/callback/        intercambio del código OAuth por la sesión
+  api/telemetria/       proxy a llego-telemetry-sync (guarda la API key)
+  mapa/                 buses en vivo, multi-ruta y "cerca de mí"
 components/             cabecera, placas de ruta, conmutador de tema
 lib/
   supabase/             clientes, tipos y variables de entorno
   route-model.ts        modelo de ruta y helpers puros (los usa el cliente)
   routes.ts             consultas a Supabase (solo servidor)
+  telemetry-model.ts    modelo de posiciones y helpers puros (los usa el cliente)
+  telemetry.ts          consultas al microservicio (solo servidor)
+  map-style.ts          estilo, cámara y capas de MapLibre
+  map-selection.ts      selección de rutas en la URL
+  bus-features.ts       capturas a GeoJSON e interpolación
+  geo.ts                distancias y mensajes de ubicación
+  use-bus-feed.ts       sondeo cada 20 s
+  use-nearby.ts         "cerca de mí" (filtra en el navegador)
 proxy.ts                refresco de sesión y protección de rutas
 supabase/migrations/    esquema y catálogo
 ```
 
+## Telemetría de buses
+
+`GET /api/telemetria?rutas=209,301&sentido=1` devuelve las posiciones que
+recolecta `llego-telemetry-sync`. Es un Route Handler del servidor para que
+`TELEMETRY_API_KEY` no llegue al navegador; por eso esas variables van sin el
+prefijo `NEXT_PUBLIC_`.
+
+El handler no reenvía la query tal cual ni las cabeceras entrantes: valida los
+parámetros y reconstruye la URL del upstream. Reenviarlas dejaría pasar
+parámetros de contrabando hacia un servicio autenticado y filtraría las cookies
+de sesión al microservicio.
+
+Cada captura trae su propio `status` —`ok`, `sin_datos`, `vencida` o
+`invalida`— porque un solo código HTTP no puede describir 62 combinaciones.
+`buses` es `null` en todo lo que no sea `ok`, de modo que una falta de datos
+nunca se lea como una ruta sin buses; la unión de `lib/telemetry-model.ts` lo
+convierte en un error de compilación.
+
+`/api/telemetria` queda fuera del matcher de `proxy.ts`: el mapa lo sondea cada
+20 s y pasar por ahí verificaría el JWT en cada sondeo, con riesgo de rotar un
+token de refresco de un solo uso fuera de una navegación.
+
+Con `TELEMETRY_API_URL` vacía en desarrollo, la web responde con datos
+simulados y lo marca con `simulated: true`. El simulador modela también los
+estados difíciles (sin captura, captura vencida, ruta sin buses, bus detenido
+sin ángulo), que es donde suelen esconderse los fallos.
+
+## Mapa
+
+`/mapa` dibuja hasta **6 rutas a la vez** sobre MapLibre, con teselados de
+OpenFreeMap (sin API key). La selección vive en la URL
+(`/mapa?rutas=209,301&sentido=1`), así que un enlace compartido llega con el
+mapa ya armado.
+
+Cada bus es un círculo del color de su línea. Si el AVL reporta rumbo, encima va
+una flecha orientada; si el bus está detenido o no hay ángulo, solo el círculo:
+no se apunta una flecha donde no se sabe. Dos rutas de la misma línea comparten
+color a propósito —ese color significa algo en todo el producto— y lo que las
+distingue es el número rotulado sobre el bus a partir de cierto zoom.
+
+Las posiciones se deslizan 2,5 s hacia la nueva captura en vez de saltar. **No
+se extrapola**: un bus parado en un semáforo aparecería tres cuadras más allá.
+La frescura la dice el texto ("hace 8 s"), no el movimiento. Con
+`prefers-reduced-motion` no hay animación, solo salto limpio.
+
+`components/map-bus-list.tsx` repite la información en texto y **no está
+oculta**: sirve a lectores de pantalla, pero también es lo único que queda si el
+dispositivo no puede con WebGL.
+
+### maplibre-gl v6
+
+Fijado en v6 porque **toda la rama v5 arrastra un XSS crítico sin parche**
+(GHSA-jrc7-96c5-q579, bypass del sanitizador). v6 es ESM y resuelve su worker
+desde `import.meta.url`, que en un bundle apunta al chunk y no a node_modules;
+`scripts/copy-maplibre-worker.mjs` lo copia a `public/maplibre/` en `predev` y
+`prebuild`, y `map-canvas.tsx` lo apunta con `setWorkerUrl`. Requiere WebGL2.
+
+Al cambiar de tema el mapa **se remonta** (`key={theme}`) en vez de cambiar el
+estilo en caliente: `setStyle` destruye sources y capas y react-maplibre no las
+repone, así que el mapa se quedaba vacío mientras los datos seguían llegando.
+
+### Cerca de mí
+
+"Rutas con buses cerca de ti ahora" pide la ubicación **solo tras un clic**, con
+precisión baja a propósito, hace un barrido único de todas las rutas y filtra
+por distancia **en el navegador**: la posición no se envía a ningún servidor.
+
+La promesa es deliberadamente estrecha. Sin la tabla `stops` cargada no se puede
+afirmar que una ruta pase por ahí, solo que tiene un bus circulando cerca, y eso
+es exactamente lo que dice la pantalla.
+
 ## Pendiente
 
-El mapa en vivo con las posiciones de los buses. Consumirá
-`llego-telemetry-sync` desde un Route Handler del servidor, para que la API key
-del microservicio no llegue al navegador; las variables están comentadas en
-`.env.example`.
+Los paraderos y trazados (`stops` y `route_shapes` están en 0 filas). Con ellos
+el mapa dibujaría el recorrido y "cerca de mí" podría responder la pregunta
+buena: qué rutas **paran** cerca, no cuáles tienen un bus pasando.

@@ -163,3 +163,43 @@
     }
   }
 }
+
+/*
+ * Controles de MapLibre.
+ *
+ * maplibre-gl.css llega sin capas, así que gana a cualquier regla dentro de
+ * `@layer base`: estos overrides tienen que quedar fuera de la capa o no se
+ * aplican. No es una preferencia de estilo, es precedencia de CSS en cascada.
+ */
+.maplibregl-ctrl-group {
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: none;
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--hairline);
+}
+
+.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-scale {
+  background: color-mix(in oklab, var(--surface) 85%, transparent);
+  color: var(--ink-muted);
+  border-color: var(--hairline-strong);
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--ink-muted);
+}
+
+/* Los iconos de los controles son SVG de trazo oscuro incrustados como
+   background-image; en tema oscuro quedarían invisibles sobre el panel. */
+:root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: invert(1);
+  }
+}

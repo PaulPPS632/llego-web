@@ -77,6 +77,12 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Todo menos los estáticos de Next y los archivos de public/.
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|txt|xml|webmanifest)$).*)",
+    //
+    // `api/telemetria` queda fuera porque el mapa lo sondea cada 20 s: pasar por
+    // aquí verificaría el JWT en cada sondeo y podría rotar un token de refresco
+    // que es de un solo uso, fuera de una navegación. Ese handler es público y no
+    // toca Supabase. Se excluye solo esa ruta, no `api` entero, para no dejar sin
+    // protección cualquier handler autenticado que venga después.
+    "/((?!api/telemetria|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|txt|xml|webmanifest)$).*)",
   ],
 };
