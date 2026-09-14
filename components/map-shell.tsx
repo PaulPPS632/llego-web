@@ -7,12 +7,14 @@ import { MapBusList } from "@/components/map-bus-list";
 import { MapNearMe } from "@/components/map-near-me";
 import { MapRoutePicker } from "@/components/map-route-picker";
 import { DEFAULT_RADIUS, type Radius } from "@/lib/geo";
+import { geometryKey } from "@/lib/route-geometry-model";
 import { routeColors, selectionToQuery, toggleRoute } from "@/lib/map-selection";
 import { UNGROUPED, type RoutePlateData } from "@/lib/route-model";
 import { countBuses, type Direction } from "@/lib/telemetry-model";
 import { quietButton } from "@/lib/ui";
 import { useBusFeed } from "@/lib/use-bus-feed";
 import { useNearby } from "@/lib/use-nearby";
+import { useRouteGeometry } from "@/lib/use-route-geometry";
 
 /**
  * A nivel de módulo, nunca dentro del componente: declararlo dentro crearía un
@@ -51,7 +53,10 @@ export function MapShell({
 
   const [radius, setRadius] = useState<Radius>(DEFAULT_RADIUS);
 
+  const [fitNonce, setFitNonce] = useState(0);
+
   const feed = useBusFeed(selected, direction, paused);
+  const geometry = useRouteGeometry(selected, direction);
   const nearby = useNearby(direction, radius);
   const colors = useMemo(() => routeColors(routes), [routes]);
   const position = nearby.phase === "listo" ? nearby.position : null;
@@ -71,6 +76,20 @@ export function MapShell({
   const onToggleRoute = useCallback(
     (routeId: string) => setSelected((current) => toggleRoute(current, routeId)),
     [],
+  );
+
+  // Se nombran las rutas sin trazado, y se dice que sus buses sí están: si no,
+  // el usuario creería que la ruta está rota.
+  const missingNotice =
+    geometry.missing.length > 0
+      ? `Todavía no hay trazado para ${new Intl.ListFormat("es-PE", {
+          style: "long",
+          type: "conjunction",
+        }).format(geometry.missing)}. Sus buses sí se muestran.`
+      : null;
+
+  const byKey = new globalThis.Map(
+    geometry.shapes.map((shape) => [geometryKey(shape.routeId, shape.direction), shape]),
   );
 
   const buses = countBuses(feed.snapshots);
@@ -125,6 +144,14 @@ export function MapShell({
         <button type="button" onClick={feed.refresh} className={quietButton}>
           Actualizar
         </button>
+        <button
+          type="button"
+          onClick={() => setFitNonce((value) => value + 1)}
+          disabled={geometry.shapes.length === 0}
+          className={`${quietButton} disabled:cursor-not-allowed disabled:opacity-40`}
+        >
+          Encuadrar recorrido
+        </button>
       </div>
 
       {feed.reason ? (
@@ -135,6 +162,11 @@ export function MapShell({
       {feed.notice ? (
         <p role="status" className="text-sm text-ink-muted">
           {feed.notice}
+        </p>
+      ) : null}
+      {missingNotice ? (
+        <p role="status" className="text-sm text-ink-muted">
+          {missingNotice}
         </p>
       ) : null}
 
@@ -150,12 +182,14 @@ export function MapShell({
               colors={colors}
               fallbackColor={UNGROUPED.color}
               position={position}
+              shapes={geometry.shapes}
+              fitNonce={fitNonce}
             />
           </div>
         )}
       </div>
 
-      <MapBusList snapshots={feed.snapshots} routes={routes} />
+      <MapBusList snapshots={feed.snapshots} routes={routes} geometry={byKey} />
     </div>
   );
 }

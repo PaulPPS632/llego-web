@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { setWorkerUrl } from "maplibre-gl";
@@ -23,17 +23,25 @@ import {
 } from "@/lib/bus-features";
 import {
   BUS_SOURCE_ID,
+  FIT_MAX_ZOOM,
+  FIT_PADDING,
   INITIAL_VIEW,
   LOCATION_SOURCE_ID,
   MAP_BACKDROP,
   MAX_ZOOM,
   MIN_ZOOM,
+  SHAPE_SOURCE_ID,
+  STOP_SOURCE_ID,
   STYLE_URLS,
   arrowImage,
   busLayers,
   locationLayers,
+  routeShapeLayers,
+  routeStopLayers,
   type Theme,
 } from "@/lib/map-style";
+import { boundsOf, geometryKey, type RouteGeometry } from "@/lib/route-geometry-model";
+import { shapeFeatureCollection, stopFeatureCollection } from "@/lib/route-shape-features";
 import type { RouteSnapshot } from "@/lib/telemetry-model";
 import { resolvedTheme, subscribeResolvedTheme } from "@/lib/theme-client";
 
@@ -49,12 +57,18 @@ export function MapCanvas({
   colors,
   fallbackColor,
   position,
+  shapes,
+  fitNonce,
 }: {
   snapshots: RouteSnapshot[];
   colors: Record<string, string>;
   fallbackColor: string;
   /** Posición del usuario, si la compartió. Fuente aparte de la de buses. */
   position: { lat: number; lon: number } | null;
+  /** Trazados de las rutas seleccionadas que tienen archivo. */
+  shapes: RouteGeometry[];
+  /** Cambia cuando el usuario pide reencuadrar a mano. */
+  fitNonce: number;
 }) {
   const mapRef = useRef<MapRef | null>(null);
   // El tema vive en el DOM (`color-scheme`, que globals.css resuelve para los
@@ -67,6 +81,8 @@ export function MapCanvas({
   );
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
+  // En cuanto el usuario mueve el mapa, no se le vuelve a mover solo.
+  const userMoved = useRef(false);
 
   // El bucle de animación no pasa por React: interpolar a 60 fps con setState
   // sería un render por frame. React crea las capas; las refs mueven los datos.
@@ -78,6 +94,44 @@ export function MapCanvas({
   // y no en un ref porque `initialViewState` se lee durante el render; como su
   // nombre dice, solo se aplica al montar, así que actualizarla no mueve el mapa.
   const [view, setView] = useState(INITIAL_VIEW);
+
+  // El <Source> compara `data` con deepEqual en cada `styledata`: sin estas
+  // memos recorrería todos los vértices del trazado en cada evento.
+  const shapeData = useMemo(
+    () => shapeFeatureCollection(shapes, colors, fallbackColor),
+    [shapes, colors, fallbackColor],
+  );
+  const stopData = useMemo(
+    () => stopFeatureCollection(shapes, colors, fallbackColor),
+    [shapes, colors, fallbackColor],
+  );
+
+  const fitKey = shapes.map((shape) => geometryKey(shape.routeId, shape.direction)).join(",");
+
+  const fitToShapes = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    const bounds = boundsOf(shapes);
+    if (!map || !bounds) return;
+    map.fitBounds(bounds, {
+      padding: FIT_PADDING,
+      maxZoom: FIT_MAX_ZOOM,
+      // globals.css:157 apaga las transiciones CSS, no una animación de cámara.
+      duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
+    });
+  }, [shapes]);
+
+  // Encuadre automático solo mientras el usuario no haya tocado el mapa.
+  useEffect(() => {
+    if (!ready || userMoved.current || fitKey === "") return;
+    fitToShapes();
+  }, [ready, fitKey, fitToShapes]);
+
+  // Reencuadre a petición: vuelve a ceder el control automático.
+  useEffect(() => {
+    if (fitNonce === 0 || !ready) return;
+    userMoved.current = false;
+    fitToShapes();
+  }, [fitNonce, ready, fitToShapes]);
 
   const paint = useCallback(() => {
     const source = mapRef.current?.getMap().getSource(BUS_SOURCE_ID) as
@@ -178,6 +232,9 @@ export function MapCanvas({
       mapStyle={STYLE_URLS[theme]}
       initialViewState={view}
       onMoveEnd={(event) => {
+        // MapLibre deja `originalEvent` sin definir en movimientos programáticos,
+        // así que fitBounds no se auto-bloquea.
+        if (event.originalEvent) userMoved.current = true;
         const center = event.target.getCenter();
         setView({
           longitude: center.lng,
@@ -196,12 +253,34 @@ export function MapCanvas({
       onLoad={onLoad}
       onStyleData={onStyleData}
       onError={(event) => {
-        if (/webgl/i.test(event.error?.message ?? "")) setBroken(true);
+        const message = event.error?.message ?? "";
+        if (/webgl/i.test(message)) {
+          setBroken(true);
+          return;
+        }
+        // No tragarse el resto. MapLibre descarta una capa con el spec invalido
+        // **sin lanzar**: solo emite este evento. Silenciarlo hace que la capa
+        // simplemente no aparezca, sin ninguna pista de por que.
+        if (process.env.NODE_ENV !== "production") console.warn("[mapa]", message);
       }}
       style={{ width: "100%", height: "100%" }}
     >
       <NavigationControl position="top-right" showCompass={false} />
       <ScaleControl position="bottom-left" unit="metric" />
+      {/* Antes que los buses a propósito: MapLibre pinta en orden de alta, así
+          que estas capas quedan debajo. Se montan siempre, aunque vacías: la
+          geometría llega por red, y un Source condicional montaría sus capas
+          después de las de buses y las taparía. */}
+      <Source id={SHAPE_SOURCE_ID} type="geojson" data={shapeData}>
+        {routeShapeLayers(theme).map((layer) => (
+          <Layer key={layer.id} {...layer} />
+        ))}
+      </Source>
+      <Source id={STOP_SOURCE_ID} type="geojson" data={stopData}>
+        {routeStopLayers(theme).map((layer) => (
+          <Layer key={layer.id} {...layer} />
+        ))}
+      </Source>
       <Source id={BUS_SOURCE_ID} type="geojson" data={EMPTY}>
         {busLayers(theme).map((layer) => (
           <Layer key={layer.id} {...layer} />

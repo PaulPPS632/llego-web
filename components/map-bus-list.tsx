@@ -1,6 +1,7 @@
 "use client";
 
 import { lineOf } from "@/lib/map-selection";
+import { endpoints, geometryKey, type RouteGeometry } from "@/lib/route-geometry-model";
 import type { RoutePlateData } from "@/lib/route-model";
 import {
   DIRECTION_LABELS,
@@ -20,9 +21,12 @@ import {
 export function MapBusList({
   snapshots,
   routes,
+  geometry,
 }: {
   snapshots: RouteSnapshot[];
   routes: RoutePlateData[];
+  /** Opcional: sin trazado la lista funciona exactamente igual que antes. */
+  geometry?: Map<string, RouteGeometry>;
 }) {
   if (snapshots.length === 0) return null;
 
@@ -34,6 +38,10 @@ export function MapBusList({
         const route = byId.get(snapshot.routeId);
         const color = route ? lineOf(route).color : "#8A8A9E";
         const stale = snapshot.status !== "ok";
+        // Origen → destino es la descripción de una ruta que hoy no existe en
+        // ninguna otra pantalla: "209 · Ida · 3 buses" no dice a dónde va.
+        const shape = geometry?.get(geometryKey(snapshot.routeId, snapshot.direction));
+        const ends = shape ? endpoints(shape) : null;
 
         return (
           <li
@@ -55,6 +63,11 @@ export function MapBusList({
             {snapshot.status === "ok" ? (
               <span className="text-sm text-ink-faint">
                 · actualizado {formatAge(snapshot.ageSeconds)}
+              </span>
+            ) : null}
+            {ends ? (
+              <span className="basis-full text-sm text-ink-faint">
+                {ends.from} → {ends.to} · {shape!.stops.length} paraderos
               </span>
             ) : null}
             <span className="sr-only">{route?.fullName ?? ""}</span>

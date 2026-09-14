@@ -226,6 +226,31 @@ La promesa es deliberadamente estrecha. Sin la tabla `stops` cargada no se puede
 afirmar que una ruta pase por ahí, solo que tiene un bus circulando cerca, y eso
 es exactamente lo que dice la pantalla.
 
+## Cargar la geometría en Supabase
+
+Los trazados viven en `public/geometria/` como archivos estáticos. Para
+llevarlos a las tablas `route_shapes` y `stops`:
+
+```bash
+node scripts/load-geometry.mjs --dry-run   # lo ejecuta y hace rollback
+node scripts/load-geometry.mjs --apply     # lo aplica de verdad
+```
+
+Usa `SUPABASE_DB_PASSWORD` y la URL del pooler que dejó `supabase link`: no hace
+falta la service role key. Todo va en **una transacción**, así que un fallo no
+deja media geometría cargada.
+
+El script hace el volteo que importa: los archivos guardan `path` en
+`[lon, lat]` (GeoJSON, lo que consume MapLibre) y la columna `route_shapes.path`
+guarda `[lat, lon]`. Los `check` de la tabla **no** detectan ese error —una
+latitud de −77 pasa `between -90 and 90`— así que el ensayo comprueba además que
+los puntos caigan dentro de la caja de Lima, donde los rangos de latitud y
+longitud no se solapan.
+
+Los paraderos se borran y reinsertan por ruta y sentido en vez de hacer upsert:
+si una ruta pasa de 46 a 40 paraderos, un upsert por `sequence` dejaría 6
+huérfanos.
+
 ## Pendiente
 
 Los paraderos y trazados (`stops` y `route_shapes` están en 0 filas). Con ellos

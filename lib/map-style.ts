@@ -7,6 +7,7 @@
  * son los mismos que `--paper` en cada tema; si cambian allí, cambian aquí.
  */
 import type { LayerProps } from "@vis.gl/react-maplibre";
+import type { DataDrivenPropertyValueSpecification } from "maplibre-gl";
 
 export type Theme = "light" | "dark";
 
@@ -34,6 +35,20 @@ export const BUS_HALO: Record<Theme, string> = {
 
 export const BUS_SOURCE_ID = "buses";
 export const LOCATION_SOURCE_ID = "mi-ubicacion";
+export const SHAPE_SOURCE_ID = "trazados";
+export const STOP_SOURCE_ID = "paraderos";
+
+/** Mismo problema que el halo del bus —un color de la base sin contraste
+ *  garantizado contra un teselado cualquiera— así que mismo valor. */
+export const SHAPE_CASING = BUS_HALO;
+
+/** Gris neutro: cincuenta nombres de paradero en el color de la ruta gritarían
+ *  tanto como los buses, que son el dato importante. */
+export const STOP_LABEL: Record<Theme, string> = { light: "#3b3348", dark: "#c9c0d8" };
+
+/** Encuadre del recorrido. `maxZoom` evita que una ruta corta salte a z17. */
+export const FIT_PADDING = 36;
+export const FIT_MAX_ZOOM = 15;
 
 /** Provisional: confirmar la caja real del corredor con datos del AVL. */
 export const INITIAL_VIEW = {
@@ -48,6 +63,36 @@ export const MAX_ZOOM = 17;
 /** Zoom a partir del cual se rotula el número de ruta. Es lo que distingue dos
  *  rutas de la misma línea, que comparten color a propósito. */
 const LABEL_MIN_ZOOM = 13.5;
+
+/** Por debajo de z13, 50 paraderos x 6 rutas son ~600 circulos que borran los
+ *  buses. A z13 ya se mira un tramo, no la ciudad entera. */
+const STOP_MIN_ZOOM = 13;
+
+/** Dos puntos por encima del rotulo de ruta: primero sabes que ruta es, luego
+ *  donde para. */
+const STOP_LABEL_MIN_ZOOM = 15.5;
+
+/**
+ * Desplazamiento lateral de los trazados que comparten color. A zoom bajo es
+ * ~1 px, asi que no miente sobre por donde va la ruta.
+ *
+ * El `interpolate` va FUERA y la multiplicacion por el dato dentro de cada
+ * parada. Al reves —multiplicar un interpolate— MapLibre lo rechaza:
+ * «"zoom" expression may only be used as input to a top-level "step" or
+ * "interpolate" expression», y descarta la capa **sin lanzar**, emitiendo el
+ * error por el evento `error` del mapa.
+ */
+const SHAPE_OFFSET: DataDrivenPropertyValueSpecification<number> = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  10,
+  ["*", ["get", "offset"], 1],
+  14,
+  ["*", ["get", "offset"], 2.5],
+  17,
+  ["*", ["get", "offset"], 4],
+];
 
 export function busLayers(theme: Theme): LayerProps[] {
   return [
@@ -148,4 +193,89 @@ export function arrowImage(size = 24): ImageData {
   context.fill();
 
   return context.getImageData(0, 0, size, size);
+}
+
+/**
+ * Trazado del recorrido. Dos capas: un cerco por debajo y el color encima.
+ *
+ * Sin el cerco, seis trazados sobre un teselado lleno de calles se confunden con
+ * las propias calles, y dos lineas del mismo color que se rozan se leen como una
+ * sola mancha.
+ */
+export function routeShapeLayers(theme: Theme): LayerProps[] {
+  return [
+    {
+      id: "trazado-cerco",
+      type: "line",
+      source: SHAPE_SOURCE_ID,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": SHAPE_CASING[theme],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 6.5, 17, 10],
+        "line-opacity": 0.55,
+        // El mismo desplazamiento que el nucleo, o el cerco queda descuadrado.
+        "line-offset": SHAPE_OFFSET,
+      },
+    },
+    {
+      id: "trazado-linea",
+      type: "line",
+      source: SHAPE_SOURCE_ID,
+      layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "order"] },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.5, 14, 3.5, 17, 6],
+        // Por debajo de 1 a proposito: el trazado es contexto, el bus es el dato.
+        "line-opacity": 0.85,
+        "line-offset": SHAPE_OFFSET,
+      },
+    },
+  ];
+}
+
+/**
+ * Paraderos. La clave para que no compitan con los buses es **invertir la
+ * figura**, no solo encogerla: el bus va relleno de color con borde claro, el
+ * paradero va hueco con borde de color. Relleno solido = esta vivo y se mueve;
+ * hueco = mobiliario fijo. Se distinguen de un vistazo incluso cuando un bus
+ * esta parado justo encima de su paradero, que es el caso mas confuso.
+ */
+export function routeStopLayers(theme: Theme): LayerProps[] {
+  return [
+    {
+      id: "paraderos-punto",
+      type: "circle",
+      source: STOP_SOURCE_ID,
+      minzoom: STOP_MIN_ZOOM,
+      paint: {
+        "circle-color": SHAPE_CASING[theme],
+        "circle-stroke-color": ["get", "color"],
+        "circle-stroke-width": 1.5,
+        // La mitad del bus en cada parada de la interpolacion (comparar con
+        // busLayers, mas arriba en este archivo).
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2, 15, 3.5, 17, 5],
+      },
+    },
+    {
+      id: "paraderos-etiqueta",
+      type: "symbol",
+      source: STOP_SOURCE_ID,
+      minzoom: STOP_LABEL_MIN_ZOOM,
+      layout: {
+        "text-field": ["get", "name"],
+        // Obligatorio: el estilo `dark` de OpenFreeMap solo trae esta fuente.
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "text-variable-anchor": ["top", "bottom", "left", "right"],
+        "text-radial-offset": 0.7,
+        "text-allow-overlap": false,
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": STOP_LABEL[theme],
+        "text-halo-color": SHAPE_CASING[theme],
+        "text-halo-width": 1.2,
+      },
+    },
+  ];
 }
