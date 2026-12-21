@@ -5,6 +5,7 @@
  * Las coordenadas ya vienen en [lon, lat] desde lib/route-geometry-model.ts, así
  * que aquí no se voltea nada: si hiciera falta voltear, el error estaría antes.
  */
+import { haversineMeters } from "@/lib/geo";
 import { geometryKey, type RouteGeometry } from "@/lib/route-geometry-model";
 
 type Feature<G> = {
@@ -27,40 +28,6 @@ export type StopFeatureCollection = {
 export const EMPTY_SHAPES: ShapeFeatureCollection = { type: "FeatureCollection", features: [] };
 export const EMPTY_STOPS: StopFeatureCollection = { type: "FeatureCollection", features: [] };
 
-/**
- * Desplazamiento lateral para trazados que comparten color.
- *
- * El problema no son seis colores distintos: son dos rutas de la MISMA línea
- * recorriendo la misma avenida, que se dibujarían una encima de otra y se verían
- * como una sola. Cambiar el color para desambiguar está descartado por la razón
- * escrita en lib/map-selection.ts: ese color significa algo en todo el producto.
- *
- * Se reparte 0, +1, -1, +2, -2… dentro de cada grupo de color. Separar colores
- * distintos movería la línea de su calle sin ninguna necesidad.
- */
-export function assignOffsets(
-  shapes: RouteGeometry[],
-  colors: Record<string, string>,
-  fallbackColor: string,
-): Map<string, number> {
-  const byColor = new Map<string, RouteGeometry[]>();
-  for (const shape of shapes) {
-    const color = colors[shape.routeId] ?? fallbackColor;
-    const group = byColor.get(color);
-    if (group) group.push(shape);
-    else byColor.set(color, [shape]);
-  }
-
-  const offsets = new Map<string, number>();
-  for (const group of byColor.values()) {
-    group.forEach((shape, index) => {
-      const step = Math.ceil(index / 2);
-      offsets.set(geometryKey(shape.routeId, shape.direction), index % 2 === 0 ? step : -step);
-    });
-  }
-  return offsets;
-}
-
 export function shapeFeatureCollection(
   shapes: RouteGeometry[],
   colors: Record<string, string>,
@@ -69,7 +36,6 @@ export function shapeFeatureCollection(
   // Identidad estable con cero trazados: el deepEqual del <Source> corta en
   // `a === b` y no recorre nada.
   if (shapes.length === 0) return EMPTY_SHAPES;
-  const offsets = assignOffsets(shapes, colors, fallbackColor);
 
   return {
     type: "FeatureCollection",
@@ -82,7 +48,6 @@ export function shapeFeatureCollection(
         properties: {
           routeId: shape.routeId,
           color: colors[shape.routeId] ?? fallbackColor,
-          offset: offsets.get(key) ?? 0,
           // Orden de dibujo determinista: sin esto, dos trazados solapados
           // pueden alternarse entre repintados y parpadear.
           order: index,
@@ -92,25 +57,63 @@ export function shapeFeatureCollection(
   };
 }
 
+/** Mismo nombre y a menos de esto es la misma parada física: cada ruta trae
+ *  su copia del paradero, a un par de metros de la de las demás. Con el nombre
+ *  solo no basta: hay paraderos distintos que se llaman igual a kilómetros. */
+const SAME_STOP_METERS = 50;
+
+type MergedStop = { name: string; lat: number; lon: number; routeIds: string[] };
+
+/**
+ * Un pin por parada física aunque la compartan varias rutas seleccionadas, con
+ * la lista de rutas que paran ahí. El color es el de su línea; si la comparten
+ * líneas distintas, el neutro.
+ */
 export function stopFeatureCollection(
   shapes: RouteGeometry[],
   colors: Record<string, string>,
   fallbackColor: string,
 ): StopFeatureCollection {
   if (shapes.length === 0) return EMPTY_STOPS;
+
+  const byName = new Map<string, MergedStop[]>();
+  const stops: MergedStop[] = [];
+  for (const shape of shapes) {
+    for (const stop of shape.stops) {
+      const key = stop.name.trim().toUpperCase();
+      const named = byName.get(key) ?? [];
+      const same = named.find((other) => haversineMeters(other, stop) < SAME_STOP_METERS);
+      if (same) {
+        if (!same.routeIds.includes(shape.routeId)) same.routeIds.push(shape.routeId);
+        continue;
+      }
+      const merged = { name: stop.name, lat: stop.lat, lon: stop.lon, routeIds: [shape.routeId] };
+      byName.set(key, [...named, merged]);
+      stops.push(merged);
+    }
+  }
+
+  // Con una sola ruta en el mapa, "301" bajo cada paradero no diría nada.
+  const severalRoutes = new Set(shapes.map((shape) => shape.routeId)).size > 1;
+
   return {
     type: "FeatureCollection",
-    features: shapes.flatMap((shape) =>
-      shape.stops.map((stop) => ({
+    features: stops.map((stop, index) => {
+      const lineColors = new Set(stop.routeIds.map((id) => colors[id] ?? fallbackColor));
+      return {
         type: "Feature" as const,
-        id: `${geometryKey(shape.routeId, shape.direction)}-${stop.sequence}`,
+        id: index,
         geometry: { type: "Point" as const, coordinates: [stop.lon, stop.lat] as [number, number] },
         properties: {
-          routeId: shape.routeId,
           name: stop.name,
-          color: colors[shape.routeId] ?? fallbackColor,
+          routes: severalRoutes
+            ? [...stop.routeIds]
+                .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+                .join(" · ")
+            : "",
+          color: lineColors.size === 1 ? [...lineColors][0] : fallbackColor,
         },
-      })),
-    ),
+      };
+    }),
   };
 }

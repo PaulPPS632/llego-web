@@ -7,7 +7,6 @@
  * son los mismos que `--paper` en cada tema; si cambian allí, cambian aquí.
  */
 import type { LayerProps } from "@vis.gl/react-maplibre";
-import type { DataDrivenPropertyValueSpecification } from "maplibre-gl";
 
 export type Theme = "light" | "dark";
 
@@ -65,6 +64,10 @@ export const MAX_ZOOM = 17;
  *  rutas de la misma línea, que comparten color a propósito. */
 const LABEL_MIN_ZOOM = 13.5;
 
+/** El número de ruta sobre el trazado: antes que el del bus, porque a ese zoom
+ *  ya se distinguen las ramas de un corredor. */
+const SHAPE_LABEL_MIN_ZOOM = 12.5;
+
 /** Por debajo de z13, 50 paraderos x 6 rutas son ~600 circulos que borran los
  *  buses. A z13 ya se mira un tramo, no la ciudad entera. */
 const STOP_MIN_ZOOM = 13;
@@ -72,28 +75,6 @@ const STOP_MIN_ZOOM = 13;
 /** Dos puntos por encima del rotulo de ruta: primero sabes que ruta es, luego
  *  donde para. */
 const STOP_LABEL_MIN_ZOOM = 15.5;
-
-/**
- * Desplazamiento lateral de los trazados que comparten color. A zoom bajo es
- * ~1 px, asi que no miente sobre por donde va la ruta.
- *
- * El `interpolate` va FUERA y la multiplicacion por el dato dentro de cada
- * parada. Al reves —multiplicar un interpolate— MapLibre lo rechaza:
- * «"zoom" expression may only be used as input to a top-level "step" or
- * "interpolate" expression», y descarta la capa **sin lanzar**, emitiendo el
- * error por el evento `error` del mapa.
- */
-const SHAPE_OFFSET: DataDrivenPropertyValueSpecification<number> = [
-  "interpolate",
-  ["linear"],
-  ["zoom"],
-  10,
-  ["*", ["get", "offset"], 1],
-  14,
-  ["*", ["get", "offset"], 2.5],
-  17,
-  ["*", ["get", "offset"], 4],
-];
 
 export function busLayers(theme: Theme): LayerProps[] {
   return [
@@ -272,8 +253,6 @@ export function routeShapeLayers(theme: Theme): LayerProps[] {
         "line-color": SHAPE_CASING[theme],
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 6.5, 17, 10],
         "line-opacity": 0.55,
-        // El mismo desplazamiento que el nucleo, o el cerco queda descuadrado.
-        "line-offset": SHAPE_OFFSET,
       },
     },
     {
@@ -286,18 +265,38 @@ export function routeShapeLayers(theme: Theme): LayerProps[] {
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.5, 14, 3.5, 17, 6],
         // Por debajo de 1 a proposito: el trazado es contexto, el bus es el dato.
         "line-opacity": 0.85,
-        "line-offset": SHAPE_OFFSET,
+      },
+    },
+    {
+      // Rutas de la misma línea comparten color y, donde comparten avenida,
+      // se dibujan como una sola. El número a lo largo del trazado dice qué
+      // rama es cuál cuando se separan.
+      id: "trazado-numero",
+      type: "symbol",
+      source: SHAPE_SOURCE_ID,
+      minzoom: SHAPE_LABEL_MIN_ZOOM,
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": 300,
+        "text-field": ["get", "routeId"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 12,
+        "text-padding": 6,
+      },
+      paint: {
+        "text-color": ["get", "color"],
+        "text-halo-color": SHAPE_CASING[theme],
+        "text-halo-width": 2,
       },
     },
   ];
 }
 
 /**
- * Paraderos. La clave para que no compitan con los buses es **invertir la
- * figura**, no solo encogerla: el bus va relleno de color con borde claro, el
- * paradero va hueco con borde de color. Relleno solido = esta vivo y se mueve;
- * hueco = mobiliario fijo. Se distinguen de un vistazo incluso cuando un bus
- * esta parado justo encima de su paradero, que es el caso mas confuso.
+ * Paraderos como pin de ubicación, para que no compitan con los buses: el bus
+ * es un vehículo que gira, el paradero un pin clavado. Uno por parada física
+ * aunque la compartan varias rutas (ver stopFeatureCollection), y el rótulo
+ * dice cuáles paran ahí.
  */
 export function routeStopLayers(theme: Theme): LayerProps[] {
   return [
@@ -321,13 +320,21 @@ export function routeStopLayers(theme: Theme): LayerProps[] {
       source: STOP_SOURCE_ID,
       minzoom: STOP_LABEL_MIN_ZOOM,
       layout: {
-        "text-field": ["get", "name"],
+        // Nombre y, debajo, las rutas que paran ahí en el color del pin.
+        "text-field": [
+          "format",
+          ["get", "name"],
+          {},
+          ["case", ["==", ["get", "routes"], ""], "", ["concat", "\n", ["get", "routes"]]],
+          { "font-scale": 0.9, "text-color": ["get", "color"] },
+        ],
         // Obligatorio: el estilo `dark` de OpenFreeMap solo trae esta fuente.
         "text-font": ["Noto Sans Regular"],
         "text-size": 10,
         // Al costado de la cabeza del pin, como en Google Maps; si choca con
         // otro rótulo, al otro lado.
         "text-variable-anchor-offset": ["left", [1.1, -1.6], "right", [-1.1, -1.6]],
+        "text-justify": "auto",
         "text-allow-overlap": false,
         "text-optional": true,
       },
