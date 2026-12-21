@@ -7,6 +7,7 @@
  * son los mismos que `--paper` en cada tema; si cambian allí, cambian aquí.
  */
 import type { LayerProps } from "@vis.gl/react-maplibre";
+import type { ExpressionSpecification } from "maplibre-gl";
 
 export type Theme = "light" | "dark";
 
@@ -76,10 +77,38 @@ const STOP_MIN_ZOOM = 13;
  *  donde para. */
 const STOP_LABEL_MIN_ZOOM = 15.5;
 
-export function busLayers(theme: Theme): LayerProps[] {
+/** Capas que responden al toque: abren la tarjeta del bus o del paradero. */
+export const BUS_LAYER = "buses";
+export const STOP_LAYER = "paraderos-pin";
+
+/** Lo elegido se dibuja más grande y encima del resto, así se sabe de qué
+ *  habla la tarjeta sin otra capa de resaltado. */
+const SELECTED_SCALE = 1.45;
+
+function selectable(selectedKey: string | null) {
+  const selected: ExpressionSpecification = ["==", ["get", "key"], selectedKey ?? ""];
+  const scale: ExpressionSpecification = ["case", selected, SELECTED_SCALE, 1];
+  return {
+    /** `icon-size` por zoom, ampliado en lo elegido. El zoom tiene que ir
+     *  fuera: MapLibre no admite `zoom` dentro de otra expresión. */
+    size: (...stops: number[]) =>
+      [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        ...stops.map((value, index): number | ExpressionSpecification =>
+          index % 2 === 0 ? value : ["*", scale, value],
+        ),
+      ] as ExpressionSpecification,
+    sortKey: ["case", selected, 1, 0] as ExpressionSpecification,
+  };
+}
+
+export function busLayers(theme: Theme, selectedKey: string | null): LayerProps[] {
+  const selection = selectable(selectedKey);
   return [
     {
-      id: "buses",
+      id: BUS_LAYER,
       type: "symbol",
       source: BUS_SOURCE_ID,
       layout: {
@@ -88,7 +117,8 @@ export function busLayers(theme: Theme): LayerProps[] {
         "icon-rotation-alignment": "map",
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.42, 13, 0.7, 16, 1.1, 17, 1.3],
+        "icon-size": selection.size(10, 0.42, 13, 0.7, 16, 1.1, 17, 1.3),
+        "symbol-sort-key": selection.sortKey,
       },
     },
     {
@@ -298,10 +328,11 @@ export function routeShapeLayers(theme: Theme): LayerProps[] {
  * aunque la compartan varias rutas (ver stopFeatureCollection), y el rótulo
  * dice cuáles paran ahí.
  */
-export function routeStopLayers(theme: Theme): LayerProps[] {
+export function routeStopLayers(theme: Theme, selectedKey: string | null): LayerProps[] {
+  const selection = selectable(selectedKey);
   return [
     {
-      id: "paraderos-pin",
+      id: STOP_LAYER,
       type: "symbol",
       source: STOP_SOURCE_ID,
       minzoom: STOP_MIN_ZOOM,
@@ -311,7 +342,8 @@ export function routeStopLayers(theme: Theme): LayerProps[] {
         "icon-allow-overlap": true,
         // Que los pines no escondan los nombres de calles del mapa base.
         "icon-ignore-placement": true,
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.55, 15, 0.8, 17, 1],
+        "icon-size": selection.size(13, 0.55, 15, 0.8, 17, 1),
+        "symbol-sort-key": selection.sortKey,
       },
     },
     {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { setWorkerUrl } from "maplibre-gl";
-import type { GeoJSONSource, MapLibreEvent } from "maplibre-gl";
+import type { GeoJSONSource, MapLayerMouseEvent, MapLibreEvent } from "maplibre-gl";
 import {
   Layer,
   Map,
@@ -16,12 +16,12 @@ import {
 
 import {
   TWEEN_MS,
-  busFrames,
   interpolateFrames,
   toFeatureCollection,
   type BusFrame,
 } from "@/lib/bus-features";
 import {
+  BUS_LAYER,
   BUS_SOURCE_ID,
   FIT_MAX_ZOOM,
   FIT_PADDING,
@@ -31,6 +31,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   SHAPE_SOURCE_ID,
+  STOP_LAYER,
   STOP_SOURCE_ID,
   STYLE_URLS,
   MARKER_PIXEL_RATIO,
@@ -43,7 +44,7 @@ import {
 } from "@/lib/map-style";
 import { boundsOf, geometryKey, type RouteGeometry } from "@/lib/route-geometry-model";
 import { shapeFeatureCollection, stopFeatureCollection } from "@/lib/route-shape-features";
-import type { RouteSnapshot } from "@/lib/telemetry-model";
+import type { Track } from "@/lib/route-track";
 import { resolvedTheme, subscribeResolvedTheme } from "@/lib/theme-client";
 
 // Desde la v6 MapLibre resuelve su worker desde `import.meta.url`, que en un
@@ -56,15 +57,35 @@ const EMPTY = toFeatureCollection([]);
 /** Calles y paraderos legibles alrededor de ti: ~2 km de ancho en un móvil. */
 const LOCATE_ZOOM = 15;
 
+/** Holgura del toque, en píxeles: un pin a z13 mide 12 px, menos que un dedo. */
+const TAP_SLOP = 14;
+
+const INTERACTIVE_LAYERS = [BUS_LAYER, STOP_LAYER];
+
+/** Lo que el usuario tocó en el mapa. El paradero lleva nombre y posición
+ *  porque es lo que lo identifica en cada ruta (ver `sameStop`). */
+export type MapSelection =
+  | { kind: "bus"; key: string }
+  | { kind: "stop"; key: string; name: string; lat: number; lon: number };
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export function MapCanvas({
-  snapshots,
+  frames,
+  tracks,
   colors,
   fallbackColor,
   position,
   shapes,
   fitNonce,
+  selection,
+  onSelect,
+  follow,
+  onFollowEnd,
 }: {
-  snapshots: RouteSnapshot[];
+  /** Buses ya pegados a su trazado (ver busFrames). */
+  frames: Map<string, BusFrame>;
+  tracks: Map<string, Track>;
   colors: Record<string, string>;
   fallbackColor: string;
   /** Posición del usuario, si la compartió. Fuente aparte de la de buses. */
@@ -73,6 +94,12 @@ export function MapCanvas({
   shapes: RouteGeometry[];
   /** Cambia cuando el usuario pide reencuadrar a mano. */
   fitNonce: number;
+  selection: MapSelection | null;
+  onSelect: (selection: MapSelection | null) => void;
+  /** Clave del bus que la cámara acompaña. */
+  follow: string | null;
+  /** El usuario arrastró el mapa: deja de acompañar. */
+  onFollowEnd: () => void;
 }) {
   const mapRef = useRef<MapRef | null>(null);
   // El tema vive en el DOM (`color-scheme`, que globals.css resuelve para los
@@ -169,15 +196,46 @@ export function MapCanvas({
       previous.current,
       target.current,
       (Date.now() - tweenStart.current) / TWEEN_MS,
+      tracks,
     ).reduce((map, frame) => map.set(frame.key, frame), new window.Map<string, BusFrame>());
-    const next = busFrames(snapshots, colors, fallbackColor);
-    // Parado, el bus llega sin rumbo: conserva el último en vez de girar al norte.
-    for (const frame of next.values()) {
-      frame.bearing ??= previous.current.get(frame.key)?.bearing ?? null;
-    }
-    target.current = next;
+    // Parado y fuera de su trazado, el bus llega sin rumbo: conserva el último
+    // en vez de girar al norte.
+    target.current = new window.Map(
+      [...frames].map(([key, frame]) => [
+        key,
+        { ...frame, bearing: frame.bearing ?? previous.current.get(key)?.bearing ?? null },
+      ]),
+    );
     tweenStart.current = Date.now();
-  }, [snapshots, colors, fallbackColor]);
+  }, [frames, tracks]);
+
+  // Acompañar a un bus: al empezar se vuela hasta él; después, con cada
+  // posición nueva la cámara se desliza a la vez que el bus. Una vez por
+  // captura y no por frame: mover la cámara a 60 fps dispararía un render por
+  // frame (onMoveEnd guarda la vista en estado).
+  const followed = follow ? frames.get(follow) : undefined;
+  const followingKey = useRef<string | null>(null);
+  useEffect(() => {
+    const map = mapRef.current?.getMap();
+    if (!ready || !map || !followed) {
+      followingKey.current = null;
+      return;
+    }
+    userMoved.current = true;
+    const first = followingKey.current !== followed.key;
+    followingKey.current = followed.key;
+    const center: [number, number] = [followed.lon, followed.lat];
+    if (first) {
+      map.flyTo({
+        center,
+        zoom: Math.max(map.getZoom(), LOCATE_ZOOM),
+        padding: FIT_PADDING,
+        duration: reducedMotion() ? 0 : 800,
+      });
+    } else {
+      map.easeTo({ center, padding: FIT_PADDING, duration: reducedMotion() ? 0 : TWEEN_MS, easing: (t) => t });
+    }
+  }, [ready, followed]);
 
   useEffect(() => {
     if (!ready) return;
@@ -192,7 +250,7 @@ export function MapCanvas({
       if (stopped) return;
       const t = motion.matches ? 1 : (Date.now() - tweenStart.current) / TWEEN_MS;
       latest.current = toFeatureCollection(
-        interpolateFrames(previous.current, target.current, Math.min(t, 1)),
+        interpolateFrames(previous.current, target.current, Math.min(t, 1), tracks),
       );
       paint();
       // Con el deslizamiento terminado no hace falta seguir repintando.
@@ -210,7 +268,34 @@ export function MapCanvas({
       stopped = true;
       window.cancelAnimationFrame(frame);
     };
-  }, [ready, paint, snapshots]);
+  }, [ready, paint, frames, tracks]);
+
+  // El toque mira un cuadrado alrededor del dedo; el bus gana al paradero
+  // porque se dibuja encima. Tocar el mapa vacío cierra la tarjeta.
+  const onClick = useCallback(
+    (event: MapLayerMouseEvent) => {
+      const map = event.target;
+      const { x, y } = event.point;
+      const box: [[number, number], [number, number]] = [
+        [x - TAP_SLOP, y - TAP_SLOP],
+        [x + TAP_SLOP, y + TAP_SLOP],
+      ];
+      const bus = map.queryRenderedFeatures(box, { layers: [BUS_LAYER] })[0];
+      if (bus) {
+        onSelect({ kind: "bus", key: String(bus.properties.key) });
+        return;
+      }
+      const stop = map.queryRenderedFeatures(box, { layers: [STOP_LAYER] })[0];
+      if (stop?.geometry.type === "Point") {
+        const [lon, lat] = stop.geometry.coordinates;
+        onSelect({ kind: "stop", key: String(stop.properties.key), name: String(stop.properties.name), lat, lon });
+        return;
+      }
+      onSelect(null);
+    },
+    [onSelect],
+  );
+  const [cursor, setCursor] = useState("");
 
   // Buses y paraderos se dibujan al vuelo, uno por color de línea, la primera
   // vez que una capa los pide. Va en el ref y no en `onLoad` porque los
@@ -273,6 +358,14 @@ export function MapCanvas({
       ref={attachMap}
       mapStyle={STYLE_URLS[theme]}
       initialViewState={view}
+      interactiveLayerIds={INTERACTIVE_LAYERS}
+      onClick={onClick}
+      onMouseEnter={() => setCursor("pointer")}
+      onMouseLeave={() => setCursor("")}
+      cursor={cursor}
+      onDragStart={() => {
+        if (follow) onFollowEnd();
+      }}
       onMoveEnd={(event) => {
         // MapLibre deja `originalEvent` sin definir en movimientos programáticos,
         // así que fitBounds no se auto-bloquea.
@@ -319,12 +412,12 @@ export function MapCanvas({
         ))}
       </Source>
       <Source id={STOP_SOURCE_ID} type="geojson" data={stopData}>
-        {routeStopLayers(theme).map((layer) => (
+        {routeStopLayers(theme, selection?.kind === "stop" ? selection.key : null).map((layer) => (
           <Layer key={layer.id} {...layer} />
         ))}
       </Source>
       <Source id={BUS_SOURCE_ID} type="geojson" data={EMPTY}>
-        {busLayers(theme).map((layer) => (
+        {busLayers(theme, selection?.kind === "bus" ? selection.key : null).map((layer) => (
           <Layer key={layer.id} {...layer} />
         ))}
       </Source>

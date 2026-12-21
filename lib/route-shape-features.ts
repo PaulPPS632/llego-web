@@ -64,6 +64,21 @@ const SAME_STOP_METERS = 50;
 
 type MergedStop = { name: string; lat: number; lon: number; routeIds: string[] };
 
+type NamedPoint = { name: string; lat: number; lon: number };
+
+/** La misma parada física vista desde dos rutas. */
+export function sameStop(a: NamedPoint, b: NamedPoint): boolean {
+  return (
+    a.name.trim().toUpperCase() === b.name.trim().toUpperCase() &&
+    haversineMeters(a, b) < SAME_STOP_METERS
+  );
+}
+
+/** Identidad del pin: sobrevive a que cambie la selección de rutas. */
+export function stopKey(stop: { lat: number; lon: number }): string {
+  return `${stop.lon},${stop.lat}`;
+}
+
 /**
  * Un pin por parada física aunque la compartan varias rutas seleccionadas, con
  * la lista de rutas que paran ahí. El color es el de su línea; si la comparten
@@ -82,7 +97,7 @@ export function stopFeatureCollection(
     for (const stop of shape.stops) {
       const key = stop.name.trim().toUpperCase();
       const named = byName.get(key) ?? [];
-      const same = named.find((other) => haversineMeters(other, stop) < SAME_STOP_METERS);
+      const same = named.find((other) => sameStop(other, stop));
       if (same) {
         if (!same.routeIds.includes(shape.routeId)) same.routeIds.push(shape.routeId);
         continue;
@@ -105,6 +120,7 @@ export function stopFeatureCollection(
         id: index,
         geometry: { type: "Point" as const, coordinates: [stop.lon, stop.lat] as [number, number] },
         properties: {
+          key: stopKey(stop),
           name: stop.name,
           routes: severalRoutes
             ? [...stop.routeIds]

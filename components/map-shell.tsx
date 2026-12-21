@@ -5,8 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ChevronIcon, CloseIcon, LocateIcon, PlusIcon } from "@/components/icons";
 import { MapBusList } from "@/components/map-bus-list";
+import type { MapSelection } from "@/components/map-canvas";
+import { MapBusDetail, MapStopDetail } from "@/components/map-detail";
 import { MapNearMe } from "@/components/map-near-me";
 import { MapRoutePicker } from "@/components/map-route-picker";
+import { busFrames } from "@/lib/bus-features";
 import { DEFAULT_RADIUS, type Radius } from "@/lib/geo";
 import { geometryKey } from "@/lib/route-geometry-model";
 import {
@@ -17,6 +20,7 @@ import {
   toggleRoute,
 } from "@/lib/map-selection";
 import { UNGROUPED, type RoutePlateData } from "@/lib/route-model";
+import { buildTrack } from "@/lib/route-track";
 import {
   DIRECTION_LABELS,
   DIRECTIONS,
@@ -78,6 +82,30 @@ export function MapShell({
   const colors = useMemo(() => routeColors(routes), [routes]);
   const byId = useMemo(() => new Map(routes.map((route) => [route.id, route])), [routes]);
   const position = nearby.phase === "listo" ? nearby.position : null;
+
+  // Avance de cada bus sobre su trazado: lo usan el mapa y las tarjetas.
+  const tracks = useMemo(
+    () =>
+      new globalThis.Map(
+        geometry.shapes.map((shape) => [geometryKey(shape.routeId, shape.direction), buildTrack(shape)]),
+      ),
+    [geometry.shapes],
+  );
+  const frames = useMemo(
+    () => busFrames(feed.snapshots, colors, UNGROUPED.color, tracks),
+    [feed.snapshots, colors, tracks],
+  );
+
+  // Lo tocado en el mapa ocupa el panel. Un bus que deja de llegar (cambió el
+  // sentido, se quitó su ruta, salió de servicio) cierra su tarjeta solo.
+  const [selection, setSelection] = useState<MapSelection | null>(null);
+  const [follow, setFollow] = useState(false);
+  const selectedBus = selection?.kind === "bus" ? frames.get(selection.key) : undefined;
+  const onSelect = useCallback((next: MapSelection | null) => {
+    setSelection(next);
+    setFollow(false);
+  }, []);
+  const onFollowEnd = useCallback(() => setFollow(false), []);
 
   // replaceState y no router.replace: cada clic en un chip dispararía un
   // round-trip RSC que volvería a leer el catálogo del backend para nada, y el
@@ -149,12 +177,17 @@ export function MapShell({
       <div className="relative min-h-0 flex-1">
         <div role="application" aria-label="Mapa de buses en vivo" className="absolute inset-0">
           <MapCanvas
-            snapshots={feed.snapshots}
+            frames={frames}
+            tracks={tracks}
             colors={colors}
             fallbackColor={UNGROUPED.color}
             position={position}
             shapes={geometry.shapes}
             fitNonce={fitNonce}
+            selection={selection}
+            onSelect={onSelect}
+            follow={follow && selectedBus ? selectedBus.key : null}
+            onFollowEnd={onFollowEnd}
           />
         </div>
 
@@ -206,7 +239,11 @@ export function MapShell({
                 key={value}
                 type="button"
                 aria-pressed={direction === value}
-                onClick={() => setDirection(value)}
+                onClick={() => {
+                  setDirection(value);
+                  // Los paraderos de un sentido están en la otra acera.
+                  setSelection(null);
+                }}
                 className={`h-10 rounded-[0.25rem] px-2.5 font-semibold transition-colors ${
                   direction === value ? "bg-brand text-on-brand" : "text-ink-muted"
                 }`}
@@ -233,107 +270,134 @@ export function MapShell({
         aria-label="Detalle de los buses"
         className="flex max-h-[55%] shrink-0 flex-col border-t border-hairline-strong bg-surface lg:max-h-none lg:w-96 lg:border-t-0 lg:border-r"
       >
-        <button
-          type="button"
-          aria-expanded={panelOpen}
-          onClick={() => setPanelOpen((open) => !open)}
-          className="flex items-center gap-3 px-4 py-3 text-left lg:cursor-default"
-        >
-          <span className="min-w-0 flex-1">
-            {/* Solo esta línea es aria-live: anunciar cada posición cada 20 s
-                sería una manguera para un lector de pantalla. */}
-            <span aria-live="polite" className="block text-lg font-semibold">
-              {summary}
-            </span>
-            <span className={`block text-sm ${feed.reason ? "text-danger" : "text-ink-muted"}`}>
-              {status}
-            </span>
-          </span>
-          <ChevronIcon
-            className={`size-5 shrink-0 text-ink-faint transition-transform lg:hidden ${
-              panelOpen ? "rotate-90" : "-rotate-90"
-            }`}
+        {selection?.kind === "stop" ? (
+          <MapStopDetail
+            stop={selection}
+            direction={direction}
+            tracks={tracks}
+            frames={frames}
+            colors={colors}
+            fallbackColor={UNGROUPED.color}
+            onSelectBus={(key) => {
+              setSelection({ kind: "bus", key });
+              setFollow(true);
+            }}
+            onClose={() => onSelect(null)}
           />
-        </button>
-
-        <div
-          className={`${panelOpen ? "flex" : "hidden"} min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-4 lg:flex`}
-        >
-          {selected.length === 0 ? (
-            favorites.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  <h2 className="text-sm font-semibold text-ink-muted">Tus rutas guardadas</h2>
-                  <ul className="flex flex-wrap gap-2">
-                    {favorites.slice(0, MAX_ROUTES).map((id) => (
-                      <li key={id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onToggleRoute(id);
-                            setPanelOpen(false);
-                          }}
-                          className="flex h-11 items-center gap-2 rounded-plate border border-hairline-strong px-3"
-                        >
-                          <span
-                            aria-hidden
-                            className="h-6 w-1.5 rounded-full"
-                            style={{ backgroundColor: lineOf(byId.get(id)!).color }}
-                          />
-                          <span className="route-number text-xl leading-none">{id}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null
-          ) : (
-            <>
-              {feed.notice ? (
-                <p role="status" className="text-sm text-ink-muted">
-                  {feed.notice}
-                </p>
-              ) : null}
-              {missingNotice ? (
-                <p role="status" className="text-sm text-ink-muted">
-                  {missingNotice}
-                </p>
-              ) : null}
-              <MapBusList snapshots={feed.snapshots} routes={routes} geometry={byKey} />
-              <div className="-mx-3 flex flex-wrap">
-                <button
-                  type="button"
-                  aria-pressed={paused}
-                  onClick={() => setPaused((value) => !value)}
-                  className={quietButton}
-                >
-                  {paused ? "Reanudar" : "Pausar"}
-                </button>
-                <button type="button" onClick={feed.refresh} className={quietButton}>
-                  Actualizar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFitNonce((value) => value + 1)}
-                  disabled={geometry.shapes.length === 0}
-                  className={`${quietButton} disabled:cursor-not-allowed disabled:opacity-40`}
-                >
-                  Encuadrar recorrido
-                </button>
-              </div>
-            </>
-          )}
-
-          <MapNearMe
-            routes={routes}
-            selected={selected}
-            nearby={nearby}
-            radius={radius}
-            onRadiusChange={setRadius}
-            onLocate={nearby.locate}
-            onClear={nearby.clear}
-            onToggleRoute={onToggleRoute}
+        ) : selectedBus ? (
+          <MapBusDetail
+            frame={selectedBus}
+            track={tracks.get(geometryKey(selectedBus.routeId, selectedBus.direction))}
+            shape={byKey.get(geometryKey(selectedBus.routeId, selectedBus.direction))}
+            following={follow}
+            onToggleFollow={() => setFollow((value) => !value)}
+            onClose={() => onSelect(null)}
           />
-        </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-expanded={panelOpen}
+              onClick={() => setPanelOpen((open) => !open)}
+              className="flex items-center gap-3 px-4 py-3 text-left lg:cursor-default"
+            >
+              <span className="min-w-0 flex-1">
+                {/* Solo esta línea es aria-live: anunciar cada posición cada 20 s
+                    sería una manguera para un lector de pantalla. */}
+                <span aria-live="polite" className="block text-lg font-semibold">
+                  {summary}
+                </span>
+                <span className={`block text-sm ${feed.reason ? "text-danger" : "text-ink-muted"}`}>
+                  {status}
+                </span>
+              </span>
+              <ChevronIcon
+                className={`size-5 shrink-0 text-ink-faint transition-transform lg:hidden ${
+                  panelOpen ? "rotate-90" : "-rotate-90"
+                }`}
+              />
+            </button>
+
+            <div
+              className={`${panelOpen ? "flex" : "hidden"} min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-4 lg:flex`}
+            >
+              {selected.length === 0 ? (
+                favorites.length > 0 ? (
+                    <div className="flex flex-col gap-2">
+                      <h2 className="text-sm font-semibold text-ink-muted">Tus rutas guardadas</h2>
+                      <ul className="flex flex-wrap gap-2">
+                        {favorites.slice(0, MAX_ROUTES).map((id) => (
+                          <li key={id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onToggleRoute(id);
+                                setPanelOpen(false);
+                              }}
+                              className="flex h-11 items-center gap-2 rounded-plate border border-hairline-strong px-3"
+                            >
+                              <span
+                                aria-hidden
+                                className="h-6 w-1.5 rounded-full"
+                                style={{ backgroundColor: lineOf(byId.get(id)!).color }}
+                              />
+                              <span className="route-number text-xl leading-none">{id}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null
+              ) : (
+                <>
+                  {feed.notice ? (
+                    <p role="status" className="text-sm text-ink-muted">
+                      {feed.notice}
+                    </p>
+                  ) : null}
+                  {missingNotice ? (
+                    <p role="status" className="text-sm text-ink-muted">
+                      {missingNotice}
+                    </p>
+                  ) : null}
+                  <MapBusList snapshots={feed.snapshots} routes={routes} geometry={byKey} />
+                  <div className="-mx-3 flex flex-wrap">
+                    <button
+                      type="button"
+                      aria-pressed={paused}
+                      onClick={() => setPaused((value) => !value)}
+                      className={quietButton}
+                    >
+                      {paused ? "Reanudar" : "Pausar"}
+                    </button>
+                    <button type="button" onClick={feed.refresh} className={quietButton}>
+                      Actualizar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFitNonce((value) => value + 1)}
+                      disabled={geometry.shapes.length === 0}
+                      className={`${quietButton} disabled:cursor-not-allowed disabled:opacity-40`}
+                    >
+                      Encuadrar recorrido
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <MapNearMe
+                routes={routes}
+                selected={selected}
+                nearby={nearby}
+                radius={radius}
+                onRadiusChange={setRadius}
+                onLocate={nearby.locate}
+                onClear={nearby.clear}
+                onToggleRoute={onToggleRoute}
+              />
+            </div>
+          </>
+        )}
       </section>
 
       {/* <dialog> nativo: trae el foco atrapado, Esc para cerrar y el fondo
