@@ -52,6 +52,9 @@ setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
 
 const EMPTY = toFeatureCollection([]);
 
+/** Calles y paraderos legibles alrededor de ti: ~2 km de ancho en un móvil. */
+const LOCATE_ZOOM = 15;
+
 export function MapCanvas({
   snapshots,
   colors,
@@ -125,6 +128,24 @@ export function MapCanvas({
     if (!ready || userMoved.current || fitKey === "") return;
     fitToShapes();
   }, [ready, fitKey, fitToShapes]);
+
+  // "Mi ubicación" lleva la cámara hasta el punto. Cada búsqueda crea un objeto
+  // nuevo, así que repetir el toque recentra aunque no te hayas movido; el ref
+  // evita volar otra vez al remontar por cambio de tema.
+  const flownTo = useRef<typeof position>(null);
+  useEffect(() => {
+    const map = mapRef.current?.getMap();
+    if (!ready || !map || !position || flownTo.current === position) return;
+    flownTo.current = position;
+    // Que el encuadre de rutas, si llega después, no aparte la vista de ti.
+    userMoved.current = true;
+    map.flyTo({
+      center: [position.lon, position.lat],
+      zoom: Math.max(map.getZoom(), LOCATE_ZOOM),
+      padding: FIT_PADDING,
+      duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 800,
+    });
+  }, [ready, position]);
 
   // Reencuadre a petición: vuelve a ceder el control automático.
   useEffect(() => {
