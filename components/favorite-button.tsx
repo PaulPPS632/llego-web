@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { StarIcon } from "@/components/icons";
@@ -10,29 +9,15 @@ export function FavoriteButton({
   routeId,
   routeName,
   favorite,
-  signedIn,
 }: {
   routeId: string;
   routeName: string;
   favorite: boolean;
-  signedIn: boolean;
 }) {
   const [saved, setSaved] = useState(favorite);
   const [failed, setFailed] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  if (!signedIn) {
-    return (
-      <Link
-        href="/login?next=/rutas"
-        title="Inicia sesión para guardar rutas"
-        aria-label={`Inicia sesión para guardar ${routeName}`}
-        className="grid size-10 shrink-0 place-items-center rounded-plate text-ink-faint transition-colors hover:bg-surface-muted hover:text-ink"
-      >
-        <StarIcon className="size-5" />
-      </Link>
-    );
-  }
 
   function toggle() {
     const next = !saved;

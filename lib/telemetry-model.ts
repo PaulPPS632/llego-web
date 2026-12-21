@@ -11,7 +11,7 @@ export type Direction = 1 | 2;
 
 export const DIRECTIONS: readonly Direction[] = [1, 2];
 
-/** Etiquetas del catálogo (`route_directions.label` en Supabase). */
+/** Etiquetas de los dos sentidos que consulta el recolector. */
 export const DIRECTION_LABELS: Record<Direction, string> = {
   1: "Ida",
   2: "Vuelta",

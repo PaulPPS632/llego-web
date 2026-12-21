@@ -15,14 +15,12 @@ import type { RoutePlateData } from "@/lib/route-model";
 export function RoutePlate({
   route,
   favorite,
-  signedIn,
   selected = false,
   full = false,
   onToggle,
 }: {
   route: RoutePlateData;
   favorite: boolean;
-  signedIn: boolean;
   selected?: boolean;
   /** Tope de selección alcanzado: las filas sin marcar dejan de admitir clic. */
   full?: boolean;
@@ -87,7 +85,6 @@ export function RoutePlate({
         routeId={route.id}
         routeName={route.name}
         favorite={favorite}
-        signedIn={signedIn}
       />
     </li>
   );

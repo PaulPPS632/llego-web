@@ -1,6 +1,6 @@
 /**
  * Clases compartidas de los controles. Viven en un solo sitio para que los
- * botones de la portada, del login y de la cuenta no se separen con el tiempo.
+ * botones de las distintas páginas no se separen con el tiempo.
  */
 export const primaryButton =
   "inline-flex h-11 items-center justify-center gap-2.5 rounded-plate bg-brand px-5 font-semibold text-on-brand transition-colors hover:bg-brand-strong";

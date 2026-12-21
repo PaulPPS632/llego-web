@@ -10,8 +10,8 @@ import type { Direction } from "@/lib/telemetry-model";
  *
  * Una sola petición para toda la selección. Antes vivían como archivos
  * estáticos en public/, pero los recorridos cambian con los desvíos y eso
- * obligaba a desplegar para corregir uno; ahora salen de Supabase y se editan
- * sin tocar el despliegue.
+ * obligaba a desplegar para corregir uno; ahora salen del backend y se
+ * regeneran sin tocar el despliegue.
  *
  * Por eso tampoco hay caché de módulo: si el dato puede cambiar, memorizarlo
  * para toda la vida de la pestaña volvería a crear el problema que se acaba de

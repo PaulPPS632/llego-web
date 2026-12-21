@@ -117,13 +117,19 @@ export class TelemetryError extends Error {
   }
 }
 
-async function callUpstream(path: string, search: URLSearchParams): Promise<Response> {
+/** Única salida hacia el backend: catálogo, favoritos y geometría también pasan por aquí. */
+export async function callUpstream(
+  path: string,
+  search?: URLSearchParams,
+  method: "GET" | "PUT" | "DELETE" = "GET",
+): Promise<Response> {
   const { url, key } = telemetryEnv();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (key) headers["X-API-Key"] = key;
 
   try {
-    return await fetch(`${url}${path}?${search}`, {
+    return await fetch(`${url}${path}${search ? `?${search}` : ""}`, {
+      method,
       headers,
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),

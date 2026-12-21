@@ -6,18 +6,17 @@
  * Todo lo que llega a este módulo usa **[longitud, latitud]**, el orden
  * normativo de GeoJSON (RFC 7946) y el que consume MapLibre sin transformar.
  *
- * Cuidado: la tabla `route_shapes` de Supabase documenta el orden CONTRARIO
- * (`path` es un arreglo de pares [latitud, longitud]). El volteo se hace una
- * sola vez, en el generador o en el cargador — nunca aquí, y nunca en el
- * navegador. El propio AVL tampoco ayuda: llama `POS_BUS_X` a la latitud.
+ * Cuidado: el AVL entrega el trazado en el orden CONTRARIO ([latitud,
+ * longitud]). El volteo se hace una sola vez, en el generador del backend
+ * (scripts/extract_geometry.py) — nunca aquí, y nunca en el navegador. El
+ * propio AVL tampoco ayuda: llama `POS_BUS_X` a la latitud.
  * Por eso `parseRouteGeometry` decide por la caja geográfica y no por el nombre
  * del campo.
  *
  * ── Naturaleza del dato ─────────────────────────────────────────────────────
- * Vive en las tablas `route_shapes` y `stops` de Supabase, con RLS de lectura
- * pública. Se lee por /api/geometria, que hace el volteo en el servidor. Está
- * ahí y no en archivos del repo porque los recorridos cambian con los desvíos y
- * no debería hacer falta desplegar para corregir uno.
+ * Vive en el backend (data/geometria de llego-telemetry-sync) y se lee por
+ * /api/geometria. Está ahí y no en archivos del repo porque los recorridos
+ * cambian con los desvíos y no debería hacer falta desplegar para corregir uno.
  */
 import { snapshotKey, type Direction } from "@/lib/telemetry-model";
 

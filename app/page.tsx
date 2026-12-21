@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { getSessionUser } from "@/lib/auth";
 import { lineHref } from "@/lib/route-filter";
 import { groupByLine, plural } from "@/lib/route-model";
 import { listRoutes } from "@/lib/routes";
@@ -13,7 +12,7 @@ const FACTS = [
 ];
 
 export default async function HomePage() {
-  const [user, routes] = await Promise.all([getSessionUser(), listRoutes()]);
+  const routes = await listRoutes();
   const groups = groupByLine(routes);
 
   return (
@@ -39,15 +38,9 @@ export default async function HomePage() {
             <Link href="/rutas" className={primaryButton}>
               Ver las rutas
             </Link>
-            {user ? (
-              <Link href="/favoritos" className={secondaryButton}>
-                Tus rutas guardadas
-              </Link>
-            ) : (
-              <Link href="/login" className={secondaryButton}>
-                Entrar con Google
-              </Link>
-            )}
+            <Link href="/favoritos" className={secondaryButton}>
+              Tus rutas guardadas
+            </Link>
           </div>
 
           <dl className="mt-12 grid max-w-lg grid-cols-3 gap-x-6 border-t border-hairline pt-5">

@@ -21,7 +21,8 @@ export default async function FavoritesPage() {
           Tus rutas
         </h1>
         <p className="mt-1.5 max-w-[60ch] text-ink-muted">
-          Aquí quedan las rutas que marcaste con la estrella.
+          Aquí quedan las rutas que marcaste con la estrella en este
+          navegador.
         </p>
       </header>
 
@@ -36,7 +37,7 @@ export default async function FavoritesPage() {
           </Link>
         </div>
       ) : (
-        <RouteList routes={routes} favoriteIds={favoriteIds} signedIn />
+        <RouteList routes={routes} favoriteIds={favoriteIds} />
       )}
     </div>
   );

@@ -6,8 +6,8 @@ import { MAX_ROUTES, ROUTE_ID, type Direction } from "@/lib/telemetry-model";
 /**
  * Trazados y paraderos de las rutas seleccionadas.
  *
- * Una sola petición para toda la selección, y no un archivo por ruta: leer 6
- * rutas de Supabase es una consulta, no seis.
+ * Una sola petición para toda la selección, y no un archivo por ruta: el
+ * backend resuelve las 6 rutas en una llamada, no seis.
  *
  * A diferencia de /api/telemetria, aquí SÍ se cachea. Un recorrido no cambia
  * cada veinte segundos, pero tampoco es inmutable —un desvío lo cambia— así que

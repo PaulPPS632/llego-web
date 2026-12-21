@@ -1,19 +1,19 @@
 # LLEGO · web
 
-Aplicación Next.js del corredor. Muestra el catálogo de rutas, guarda favoritos
-por persona y autentica con Google a través de Supabase.
+Aplicación Next.js del corredor. Muestra el catálogo de rutas, el mapa en vivo
+y guarda favoritos por navegador. No tiene cuentas ni login.
 
-El reparto de responsabilidades es explícito:
+Todo el dato sale de [`../llego-telemetry-sync`](../llego-telemetry-sync/README.md)
+(FastAPI en el VPS, `https://llego-api.paulp.dev`):
 
-| Dato | Dónde vive |
+| Dato | Endpoint del backend |
 | --- | --- |
-| Líneas, rutas, sentidos, paraderos, trazados | Supabase (Postgres) |
-| Perfiles y favoritos | Supabase (Postgres, con RLS) |
-| Posiciones de los buses | [`../llego-telemetry-sync`](../llego-telemetry-sync/README.md) (Redis + FastAPI) |
+| Rutas | `GET /v1/rutas` (SQLite). La línea y su color se deducen del nombre en `lib/routes.ts`. |
+| Trazados y paraderos | `GET /v1/geometria` (archivos de `data/geometria`) |
+| Favoritos | `GET/PUT/DELETE /v1/favoritos` (Postgres) |
+| Posiciones de los buses | `GET /v1/buses` (Redis) |
 
-Los IDs de ruta son los mismos en las dos partes (el `COD_RUTA` del AVL: `209`,
-`3090`, …), así que la web puede cruzar catálogo y telemetría sin tabla de
-mapeo.
+Los IDs de ruta son el `COD_RUTA` del AVL (`209`, `3090`, …) en todas partes.
 
 ## Puesta en marcha
 
@@ -24,81 +24,17 @@ cp .env.example .env.local   # y complétalo
 npm run dev
 ```
 
-La web queda en `http://localhost:3000`. Sin sesión se puede ver todo el
-catálogo; la cuenta solo hace falta para los favoritos.
+La web queda en `http://localhost:3000`. Necesita `TELEMETRY_API_URL` y, si el
+backend tiene `API_KEY`, `TELEMETRY_API_KEY` con el mismo valor. En Vercel van
+en Settings → Environment Variables; cambiarlas exige redesplegar.
 
-### 1. Proyecto de Supabase
+## Favoritos sin cuenta
 
-Crea el proyecto en [supabase.com](https://supabase.com/dashboard) y copia en
-`.env.local`:
-
-- `NEXT_PUBLIC_SUPABASE_URL` — Project Settings → API → Project URL.
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — la clave `sb_publishable_…`. Si tu
-  proyecto es anterior a esas claves, usa `NEXT_PUBLIC_SUPABASE_ANON_KEY` con la
-  anon key. Define solo una.
-
-Ninguna de las dos es secreta: el acceso lo controlan las políticas RLS.
-
-### 2. Esquema y catálogo
-
-Las migraciones están en `supabase/migrations`. Para aplicarlas al proyecto
-alojado:
-
-```bash
-npx supabase login
-npx supabase link --project-ref <ref-del-proyecto>
-npx supabase db push
-```
-
-`db push` crea las tablas, los triggers y las políticas, y carga las 31 rutas
-con sus cuatro líneas y sus dos sentidos. Volver a aplicar el catálogo es
-seguro: es un upsert que actualiza nombres y orden sin tocar favoritos.
-
-Con Docker disponible también puedes trabajar contra el stack local:
-
-```bash
-npx supabase start      # levanta Postgres, Auth y Studio
-npx supabase db reset   # migraciones + seed.sql
-```
-
-`supabase/config.toml` ya deja Google habilitado en local; toma las credenciales
-de `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` y `..._SECRET`.
-
-### 3. Google como proveedor
-
-En [Google Cloud Console](https://console.cloud.google.com/apis/credentials)
-crea un **OAuth client ID** de tipo *Web application* y registra como
-*Authorized redirect URI* la del proyecto Supabase, no la de la web:
-
-```
-https://<ref-del-proyecto>.supabase.co/auth/v1/callback
-```
-
-Copia el client ID y el secret en Supabase → Authentication → Providers →
-Google. En la misma sección de Authentication → URL Configuration añade a
-*Redirect URLs* los destinos de la web:
-
-```
-http://localhost:3000/auth/callback
-https://tu-dominio/auth/callback
-```
-
-En producción define además `NEXT_PUBLIC_SITE_URL` con la URL pública real: es
-el origen con el que se arma el `redirectTo` cuando hay un proxy delante.
-
-## Cómo funciona la sesión
-
-- `proxy.ts` (el antiguo `middleware`, renombrado en Next 16) corre antes de
-  cada render: refresca el token de Supabase una sola vez por navegación y
-  redirige a `/login` lo que está bajo `/favoritos` y `/cuenta`.
-- `lib/supabase/server.ts` crea un cliente nuevo por request para Server
-  Components, Server Actions y Route Handlers.
-- `lib/supabase/client.ts` mantiene un único cliente por pestaña. El flujo PKCE
-  empieza en el navegador y `app/auth/callback/route.ts` cambia el código por la
-  sesión.
-- La identidad siempre sale de `getClaims()`, que verifica la firma del JWT. El
-  `user` que devuelve `getSession()` viene de una cookie y no se usa para
-  autorizar nada.
+`proxy.ts` (el antiguo `middleware`, renombrado en Next 16) da a cada navegador
+un UUID anónimo en la cookie httpOnly `llego_dispositivo` la primera vez que
+llega. Las páginas y la Server Action de `app/rutas/actions.ts` leen esa cookie
+y se la pasan al backend como `dispositivo`; el cliente nunca elige el ID.
+Borrar las cookies o cambiar de navegador empieza una lista nueva.
 
 ## Tema claro y oscuro
 
@@ -120,29 +56,22 @@ npx tsc --noEmit
 npx next typegen   # regenera los tipos de rutas (PageProps, LayoutProps)
 ```
 
-Para regenerar los tipos de la base después de cambiar una migración:
-
-```bash
-npx supabase gen types typescript --linked > lib/supabase/database.types.ts
-```
-
 ## Estructura
 
 ```
 app/
   page.tsx              portada con el tablero de líneas
   rutas/                listado con buscador y favoritos
-  favoritos/            rutas guardadas (requiere sesión)
-  cuenta/               perfil y cierre de sesión
-  login/                entrada con Google
-  auth/callback/        intercambio del código OAuth por la sesión
+  favoritos/            rutas guardadas en este navegador
   api/telemetria/       proxy a llego-telemetry-sync (guarda la API key)
+  api/geometria/        trazados y paraderos de la selección
   mapa/                 buses en vivo, multi-ruta y "cerca de mí"
 components/             cabecera, placas de ruta, conmutador de tema
 lib/
-  supabase/             clientes, tipos y variables de entorno
+  device.ts             cookie del dispositivo
   route-model.ts        modelo de ruta y helpers puros (los usa el cliente)
-  routes.ts             consultas a Supabase (solo servidor)
+  routes.ts             catálogo y favoritos desde el backend (solo servidor)
+  route-geometry.ts     trazados desde el backend (solo servidor)
   telemetry-model.ts    modelo de posiciones y helpers puros (los usa el cliente)
   telemetry.ts          consultas al microservicio (solo servidor)
   map-style.ts          estilo, cámara y capas de MapLibre
@@ -151,8 +80,7 @@ lib/
   geo.ts                distancias y mensajes de ubicación
   use-bus-feed.ts       sondeo cada 20 s
   use-nearby.ts         "cerca de mí" (filtra en el navegador)
-proxy.ts                refresco de sesión y protección de rutas
-supabase/migrations/    esquema y catálogo
+proxy.ts                cookie anónima del dispositivo
 ```
 
 ## Telemetría de buses
@@ -165,7 +93,7 @@ prefijo `NEXT_PUBLIC_`.
 El handler no reenvía la query tal cual ni las cabeceras entrantes: valida los
 parámetros y reconstruye la URL del upstream. Reenviarlas dejaría pasar
 parámetros de contrabando hacia un servicio autenticado y filtraría las cookies
-de sesión al microservicio.
+del navegador al microservicio.
 
 Cada captura trae su propio `status` —`ok`, `sin_datos`, `vencida` o
 `invalida`— porque un solo código HTTP no puede describir 62 combinaciones.
@@ -173,9 +101,8 @@ Cada captura trae su propio `status` —`ok`, `sin_datos`, `vencida` o
 nunca se lea como una ruta sin buses; la unión de `lib/telemetry-model.ts` lo
 convierte en un error de compilación.
 
-`/api/telemetria` queda fuera del matcher de `proxy.ts`: el mapa lo sondea cada
-20 s y pasar por ahí verificaría el JWT en cada sondeo, con riesgo de rotar un
-token de refresco de un solo uso fuera de una navegación.
+Los Route Handlers de `api/` quedan fuera del matcher de `proxy.ts`: no
+necesitan la cookie y el mapa sondea `/api/telemetria` cada 20 s.
 
 Con `TELEMETRY_API_URL` vacía en desarrollo, la web responde con datos
 simulados y lo marca con `simulated: true`. El simulador modela también los
@@ -222,37 +149,19 @@ repone, así que el mapa se quedaba vacío mientras los datos seguían llegando.
 precisión baja a propósito, hace un barrido único de todas las rutas y filtra
 por distancia **en el navegador**: la posición no se envía a ningún servidor.
 
-La promesa es deliberadamente estrecha. Sin la tabla `stops` cargada no se puede
-afirmar que una ruta pase por ahí, solo que tiene un bus circulando cerca, y eso
-es exactamente lo que dice la pantalla.
+La promesa es deliberadamente estrecha: no afirma que una ruta pase por ahí,
+solo que tiene un bus circulando cerca, y eso es exactamente lo que dice la
+pantalla.
 
-## Cargar la geometría en Supabase
+## Geometría
 
-Los trazados viven en `public/geometria/` como archivos estáticos. Para
-llevarlos a las tablas `route_shapes` y `stops`:
-
-```bash
-node scripts/load-geometry.mjs --dry-run   # lo ejecuta y hace rollback
-node scripts/load-geometry.mjs --apply     # lo aplica de verdad
-```
-
-Usa `SUPABASE_DB_PASSWORD` y la URL del pooler que dejó `supabase link`: no hace
-falta la service role key. Todo va en **una transacción**, así que un fallo no
-deja media geometría cargada.
-
-El script hace el volteo que importa: los archivos guardan `path` en
-`[lon, lat]` (GeoJSON, lo que consume MapLibre) y la columna `route_shapes.path`
-guarda `[lat, lon]`. Los `check` de la tabla **no** detectan ese error —una
-latitud de −77 pasa `between -90 and 90`— así que el ensayo comprueba además que
-los puntos caigan dentro de la caja de Lima, donde los rangos de latitud y
-longitud no se solapan.
-
-Los paraderos se borran y reinsertan por ruta y sentido en vez de hacer upsert:
-si una ruta pasa de 46 a 40 paraderos, un upsert por `sequence` dejaría 6
-huérfanos.
+Los trazados y paraderos los genera `scripts/extract_geometry.py` del backend
+desde el AVL y los sirve `/v1/geometria`; ver su README. Hoy hay 52 de las 62
+combinaciones de ruta y sentido: las demás no tienen trazado en el propio AVL y
+el mapa las nombra como ausentes en vez de inventar una línea.
 
 ## Pendiente
 
-Los paraderos y trazados (`stops` y `route_shapes` están en 0 filas). Con ellos
-el mapa dibujaría el recorrido y "cerca de mí" podría responder la pregunta
-buena: qué rutas **paran** cerca, no cuáles tienen un bus pasando.
+"Cerca de mí" podría usar los paraderos que ya sirve `/v1/geometria` para
+responder la pregunta buena: qué rutas **paran** cerca, no cuáles tienen un bus
+pasando.

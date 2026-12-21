@@ -16,7 +16,7 @@ export default function ErrorPage({
       </h1>
       <p className="mt-3 max-w-[60ch] text-ink-muted">
         No se pudo cargar esta página. Si acabas de instalar el proyecto,
-        revisa que las variables de Supabase estén en <code>.env.local</code>.
+        revisa que <code>TELEMETRY_API_URL</code> apunte al backend.
       </p>
       <p className="mt-3 max-w-[60ch] font-mono text-sm text-ink-faint">
         {error.message}

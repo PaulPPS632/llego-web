@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 
-import { createClient } from "@/lib/supabase/server";
+import { DEVICE_COOKIE, isDeviceId } from "@/lib/device";
+import { callUpstream } from "@/lib/telemetry";
 
 export type FavoriteResult = { ok: boolean; reason?: string };
 
@@ -10,10 +12,8 @@ export type FavoriteResult = { ok: boolean; reason?: string };
 const ROUTE_ID = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
- * Guarda o quita una ruta de los favoritos de quien hace la llamada.
- *
- * El user_id sale del JWT verificado, nunca del cliente, y las políticas RLS
- * vuelven a comprobarlo en la base.
+ * Guarda o quita una ruta de los favoritos de este navegador. El dispositivo
+ * sale de la cookie httpOnly, nunca de un argumento del cliente.
  */
 export async function setFavorite(
   routeId: string,
@@ -23,25 +23,19 @@ export async function setFavorite(
     return { ok: false, reason: "ruta-invalida" };
   }
 
-  const supabase = await createClient();
-  const { data, error: claimsError } = await supabase.auth.getClaims();
-  const userId = claimsError ? undefined : data?.claims?.sub;
-  if (!userId) return { ok: false, reason: "sin-sesion" };
+  const device = (await cookies()).get(DEVICE_COOKIE)?.value;
+  if (!isDeviceId(device)) return { ok: false, reason: "sin-dispositivo" };
 
-  const { error } = favorite
-    ? await supabase
-        .from("favorites")
-        .upsert(
-          { user_id: userId, route_id: routeId },
-          { onConflict: "user_id,route_id" },
-        )
-    : await supabase
-        .from("favorites")
-        .delete()
-        .eq("user_id", userId)
-        .eq("route_id", routeId);
-
-  if (error) return { ok: false, reason: error.message };
+  try {
+    const response = await callUpstream(
+      `/v1/favoritos/${encodeURIComponent(routeId)}`,
+      new URLSearchParams({ dispositivo: device }),
+      favorite ? "PUT" : "DELETE",
+    );
+    if (!response.ok) return { ok: false, reason: `http-${response.status}` };
+  } catch {
+    return { ok: false, reason: "sin-contacto" };
+  }
 
   revalidatePath("/rutas");
   revalidatePath("/favoritos");

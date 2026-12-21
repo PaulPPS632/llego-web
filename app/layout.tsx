@@ -43,8 +43,8 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // La cookie de tema se lee en el servidor para que el HTML salga con el tema
-  // ya resuelto. Las páginas de esta app dependen de la sesión, así que ya se
-  // renderizan por request; leer la cookie aquí no cuesta nada extra.
+  // ya resuelto. Las páginas de esta app dependen de la cookie del dispositivo,
+  // así que ya se renderizan por request; leer esta no cuesta nada extra.
   const cookieStore = await cookies();
   const preference = parseTheme(cookieStore.get(THEME_COOKIE)?.value);
 

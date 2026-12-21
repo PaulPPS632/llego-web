@@ -11,14 +11,12 @@ import { groupByLine, plural, type RoutePlateData } from "@/lib/route-model";
 export function RouteList({
   routes,
   favoriteIds,
-  signedIn,
   selectedIds,
   full = false,
   onToggle,
 }: {
   routes: RoutePlateData[];
   favoriteIds: Set<string>;
-  signedIn: boolean;
   selectedIds?: Set<string>;
   full?: boolean;
   onToggle?: (routeId: string) => void;
@@ -43,7 +41,6 @@ export function RouteList({
                 key={route.id}
                 route={route}
                 favorite={favoriteIds.has(route.id)}
-                signedIn={signedIn}
                 selected={selectedIds?.has(route.id) ?? false}
                 full={full}
                 onToggle={onToggle}

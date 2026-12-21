@@ -23,12 +23,10 @@ const DEFAULT_DIRECTION = 1;
 export function RouteBrowser({
   routes,
   favoriteRouteIds,
-  signedIn,
   initialLineId,
 }: {
   routes: RoutePlateData[];
   favoriteRouteIds: string[];
-  signedIn: boolean;
   initialLineId: string | null;
 }) {
   const [query, setQuery] = useState("");
@@ -53,7 +51,7 @@ export function RouteBrowser({
   );
 
   // replaceState y no router.replace, por lo mismo que en el mapa: cambiar de
-  // chip dispararía un round-trip RSC que releería el catálogo de Supabase para
+  // chip dispararía un round-trip RSC que releería el catálogo del backend para
   // devolver exactamente las mismas rutas que ya están en memoria.
   useEffect(() => {
     window.history.replaceState(null, "", lineHref(lineId));
@@ -137,7 +135,6 @@ export function RouteBrowser({
         <RouteList
           routes={visible}
           favoriteIds={favoriteIds}
-          signedIn={signedIn}
           selectedIds={selectedIds}
           full={full}
           onToggle={(routeId) =>

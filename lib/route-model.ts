@@ -1,6 +1,6 @@
 /**
  * Modelo de ruta y helpers puros. Vive aparte de lib/routes.ts (que habla con
- * Supabase desde el servidor) para que los componentes de cliente puedan
+ * el backend desde el servidor) para que los componentes de cliente puedan
  * importarlo sin arrastrar código de servidor al bundle.
  */
 

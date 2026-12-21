@@ -18,8 +18,8 @@ export function linesOf(routes: RoutePlateData[]): RouteLine[] {
 /**
  * ID de línea válido, o null para "todas".
  *
- * Se valida contra el catálogo y no contra una lista fija: las líneas están en
- * Supabase, así que un `?linea=` que ya no existe tiene que caer en "todas" y
+ * Se valida contra el catálogo y no contra una lista fija: las líneas salen
+ * del backend, así que un `?linea=` que ya no existe tiene que caer en "todas" y
  * no en un listado vacío sin explicación.
  */
 export function parseLineId(raw: Param, routes: RoutePlateData[]): string | null {

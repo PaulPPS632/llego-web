@@ -62,7 +62,7 @@ export function MapShell({
   const position = nearby.phase === "listo" ? nearby.position : null;
 
   // replaceState y no router.replace: cada clic en un chip dispararía un
-  // round-trip RSC que volvería a leer el catálogo de Supabase para nada, y el
+  // round-trip RSC que volvería a leer el catálogo del backend para nada, y el
   // re-render reenviaría las props iniciales contra el estado local.
   useEffect(() => {
     const query = selectionToQuery(selected, direction);

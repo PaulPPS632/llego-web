@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import { MapShell } from "@/components/map-shell";
-import { getSessionUser } from "@/lib/auth";
 import { parseDirection, parseRouteIds } from "@/lib/map-selection";
 import { listFavoriteRouteIds, listRoutes } from "@/lib/routes";
 import { pageShell } from "@/lib/ui";
@@ -17,10 +16,10 @@ export const metadata: Metadata = {
  * cliente con replaceState, sin volver a pedir el catálogo.
  */
 export default async function MapPage(props: PageProps<"/mapa">) {
-  const [params, user] = await Promise.all([props.searchParams, getSessionUser()]);
-  const [routes, favoriteIds] = await Promise.all([
+  const [params, routes, favoriteIds] = await Promise.all([
+    props.searchParams,
     listRoutes(),
-    user ? listFavoriteRouteIds() : Promise.resolve(new Set<string>()),
+    listFavoriteRouteIds(),
   ]);
 
   const selected = parseRouteIds(params.rutas, routes);
