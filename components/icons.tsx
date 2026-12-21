@@ -1,4 +1,4 @@
-type IconProps = { className?: string };
+type IconProps = { className?: string; filled?: boolean };
 
 /**
  * Trazos de 1.5 con remates rectos, para que acompañen a la señalética sin
@@ -41,7 +41,7 @@ export function SystemIcon({ className }: IconProps) {
 export function StarIcon({
   className,
   filled = false,
-}: IconProps & { filled?: boolean }) {
+}: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -71,6 +71,57 @@ export function SearchIcon({ className }: IconProps) {
     <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke}>
       <circle cx="11" cy="11" r="6.5" />
       <path d="M16 16l4 4" />
+    </svg>
+  );
+}
+
+export function MapIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke}>
+      <path d="M9 4.5 3.5 6.5v13l5.5-2 6 2 5.5-2v-13l-5.5 2-6-2Z" />
+      <path d="M9 4.5v13M15 6.5v13" />
+    </svg>
+  );
+}
+
+export function RoutesIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke}>
+      <path d="M4 6.5h1M4 12h1M4 17.5h1M8.5 6.5H20M8.5 12H20M8.5 17.5H20" />
+    </svg>
+  );
+}
+
+export function LocateIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke}>
+      <circle cx="12" cy="12" r="6" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" />
+      <path d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5" />
+    </svg>
+  );
+}
+
+export function PlusIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke} strokeWidth={2}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke} strokeWidth={2}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  );
+}
+
+export function ChevronIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke} strokeWidth={2}>
+      <path d="m9 5 7 7-7 7" />
     </svg>
   );
 }

@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { MapShell } from "@/components/map-shell";
 import { parseDirection, parseRouteIds } from "@/lib/map-selection";
 import { listFavoriteRouteIds, listRoutes } from "@/lib/routes";
-import { pageShell } from "@/lib/ui";
 
 export const metadata: Metadata = {
   title: "Mapa",
@@ -28,23 +27,14 @@ export default async function MapPage(props: PageProps<"/mapa">) {
     selected.length > 0 ? selected : [...favoriteIds].slice(0, 3);
 
   return (
-    <div className={`${pageShell} py-8 sm:py-10`}>
-      <header className="mb-7">
-        <h1 className="font-display text-4xl font-bold tracking-tight">
-          Buses en vivo
-        </h1>
-        <p className="mt-1.5 max-w-[60ch] text-ink-muted">
-          Las posiciones se refrescan cada 20 segundos. Si una ruta aún no tiene
-          captura, se dice: no se muestra como una ruta sin buses.
-        </p>
-      </header>
-
+    <>
+      <h1 className="sr-only">Buses en vivo</h1>
       <MapShell
         routes={routes}
         favoriteRouteIds={[...favoriteIds]}
         initialRouteIds={initialRouteIds}
         initialDirection={parseDirection(params.sentido)}
       />
-    </div>
+    </>
   );
 }

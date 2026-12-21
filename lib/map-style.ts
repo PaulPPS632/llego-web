@@ -47,7 +47,8 @@ export const SHAPE_CASING = BUS_HALO;
 export const STOP_LABEL: Record<Theme, string> = { light: "#3b3348", dark: "#c9c0d8" };
 
 /** Encuadre del recorrido. `maxZoom` evita que una ruta corta salte a z17. */
-export const FIT_PADDING = 36;
+/** Más arriba: ahí flotan los chips de rutas y el selector de sentido. */
+export const FIT_PADDING = { top: 76, right: 28, bottom: 28, left: 28 };
 export const FIT_MAX_ZOOM = 15;
 
 /** Provisional: confirmar la caja real del corredor con datos del AVL. */

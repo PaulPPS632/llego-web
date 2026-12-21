@@ -33,44 +33,47 @@ export function MapBusList({
   const byId = new globalThis.Map(routes.map((route) => [route.id, route]));
 
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="flex flex-col">
       {snapshots.map((snapshot) => {
         const route = byId.get(snapshot.routeId);
         const color = route ? lineOf(route).color : "#8A8A9E";
         const stale = snapshot.status !== "ok";
-        // Origen → destino es la descripción de una ruta que hoy no existe en
-        // ninguna otra pantalla: "209 · Ida · 3 buses" no dice a dónde va.
+        // Origen → destino es lo que dice a dónde va: "209 · Ida" no lo dice.
         const shape = geometry?.get(geometryKey(snapshot.routeId, snapshot.direction));
         const ends = shape ? endpoints(shape) : null;
 
         return (
           <li
             key={`${snapshot.routeId}-${snapshot.direction}`}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-plate border border-hairline bg-surface px-3 py-2.5"
+            className="flex gap-3 border-b border-hairline py-3 last:border-b-0"
           >
             <span
               aria-hidden="true"
-              className="h-6 w-1.5 shrink-0 rounded-full"
+              className="w-1.5 shrink-0 self-stretch rounded-full"
               style={{ backgroundColor: color }}
             />
-            <span className="route-number text-lg">{snapshot.routeId}</span>
-            <span className="text-sm text-ink-muted">
-              {DIRECTION_LABELS[snapshot.direction]}
-            </span>
-            <span className={`text-sm ${stale ? "text-ink-faint" : "text-ink"}`}>
-              {statusLabel(snapshot)}
-            </span>
-            {snapshot.status === "ok" ? (
-              <span className="text-sm text-ink-faint">
-                · actualizado {formatAge(snapshot.ageSeconds)}
-              </span>
-            ) : null}
-            {ends ? (
-              <span className="basis-full text-sm text-ink-faint">
-                {ends.from} → {ends.to} · {shape!.stops.length} paraderos
-              </span>
-            ) : null}
-            <span className="sr-only">{route?.fullName ?? ""}</span>
+            <div className="min-w-0 flex-1">
+              <p className="flex items-baseline gap-2">
+                <span className="route-number text-2xl leading-none">{snapshot.routeId}</span>
+                <span className="text-sm text-ink-muted">
+                  {DIRECTION_LABELS[snapshot.direction]}
+                </span>
+                <span className={`font-semibold ${stale ? "text-ink-faint" : "text-ink"}`}>
+                  {statusLabel(snapshot)}
+                </span>
+                {snapshot.status === "ok" ? (
+                  <span className="ml-auto shrink-0 text-sm text-ink-faint">
+                    {formatAge(snapshot.ageSeconds)}
+                  </span>
+                ) : null}
+              </p>
+              {ends ? (
+                <p className="mt-1 truncate text-sm text-ink-muted">
+                  {ends.from} → {ends.to}
+                </p>
+              ) : null}
+              <span className="sr-only">{route?.fullName ?? ""}</span>
+            </div>
           </li>
         );
       })}

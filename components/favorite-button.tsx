@@ -48,14 +48,14 @@ export function FavoriteButton({
           saved ? `Quitar ${routeName} de favoritos` : `Guardar ${routeName}`
         }
         title={saved ? "Quitar de favoritos" : "Guardar ruta"}
-        className={`grid size-10 place-items-center rounded-plate transition-colors ${
+        className={`grid size-12 place-items-center rounded-plate transition-colors ${
           saved
             ? "text-star hover:bg-surface-muted"
             : "text-ink-faint hover:bg-surface-muted hover:text-ink"
         } ${pending ? "opacity-60" : ""}`}
       >
         <StarIcon
-          className={`size-5 transition-transform ${saved ? "scale-110" : "scale-100"}`}
+          className={`size-6 transition-transform ${saved ? "scale-110" : "scale-100"}`}
           filled={saved}
         />
       </button>

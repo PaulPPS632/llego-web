@@ -4,22 +4,13 @@ import { groupByLine, plural, type RoutePlateData } from "@/lib/route-model";
 /**
  * Listado agrupado por línea. La cabecera de cada grupo lleva el color de la
  * línea y cuántas rutas tiene, que es la información que se busca al ojear.
- *
- * Las props de selección son opcionales: sin `onToggle` el listado es el de
- * siempre, que es como lo usa /favoritos.
  */
 export function RouteList({
   routes,
   favoriteIds,
-  selectedIds,
-  full = false,
-  onToggle,
 }: {
   routes: RoutePlateData[];
   favoriteIds: Set<string>;
-  selectedIds?: Set<string>;
-  full?: boolean;
-  onToggle?: (routeId: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-7">
@@ -41,9 +32,6 @@ export function RouteList({
                 key={route.id}
                 route={route}
                 favorite={favoriteIds.has(route.id)}
-                selected={selectedIds?.has(route.id) ?? false}
-                full={full}
-                onToggle={onToggle}
               />
             ))}
           </ul>

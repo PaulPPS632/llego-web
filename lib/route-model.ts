@@ -63,6 +63,17 @@ export function shortLineName(line: RouteLine): string {
   return line.name.replace(/^l[ií]nea\s+/i, "");
 }
 
+/**
+ * Lo que el nombre dice además del número, que ya se ve grande al lado:
+ * "Ruta 3090 - Colegios" → "Colegios", "Ruta 209" → "".
+ */
+export function routeSubtitle(route: RoutePlateData): string {
+  return route.name
+    .replace(/^Ruta\s+/i, "")
+    .replace(route.id, "")
+    .replace(/^[\s-]+|[\s-]+$/g, "");
+}
+
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }

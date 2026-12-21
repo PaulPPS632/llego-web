@@ -94,6 +94,22 @@
   --danger: oklch(0.702 0.166 25);
 }
 
+/*
+ * Alturas del armazón. La app se usa sobre todo en el teléfono: el mapa ocupa
+ * exactamente el alto libre entre la barra de arriba y las pestañas de abajo,
+ * y las pestañas suman la zona segura del iPhone (requiere viewport-fit=cover).
+ */
+:root {
+  --header-h: 3.5rem;
+  --tabbar-h: calc(3.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --tabbar-h: 0px;
+  }
+}
+
 @theme inline {
   --color-paper: var(--paper);
   --color-surface: var(--surface);
@@ -132,6 +148,7 @@
     color: var(--ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* El número de ruta es el elemento tipográfico principal: condensado, en
@@ -161,6 +178,16 @@
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+/* Filas de chips que se deslizan con el dedo en vez de partirse en varias
+   líneas: en el teléfono cada fila extra empuja el contenido fuera de vista. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
@@ -230,5 +257,19 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
     filter: invert(1);
+  }
+}
+
+/* En pantallas táctiles se hace zoom con dos dedos: los botones +/− y la
+   escala solo ocuparían las esquinas del mapa. */
+@media (pointer: coarse) {
+  .maplibregl-ctrl-zoom-in,
+  .maplibregl-ctrl-zoom-out {
+    display: none;
+  }
+
+  .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in),
+  .maplibregl-ctrl-scale {
+    display: none;
   }
 }

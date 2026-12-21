@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Barlow, Barlow_Condensed } from "next/font/google";
 import { cookies } from "next/headers";
 
+import { BottomNav } from "@/components/main-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { THEME_COOKIE, parseTheme, themeAttribute } from "@/lib/theme";
@@ -35,6 +36,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  // Las pestañas de abajo se pegan al borde y suman la zona segura del iPhone.
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f6f3fc" },
     { media: "(prefers-color-scheme: dark)", color: "#17111f" },
@@ -56,8 +59,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex min-h-full flex-col">
         <SiteHeader themePreference={preference} />
-        <main className="flex-1">{children}</main>
+        <main className="flex-1 pb-(--tabbar-h)">{children}</main>
         <SiteFooter />
+        <BottomNav />
       </body>
     </html>
   );

@@ -23,13 +23,11 @@ export default async function RoutesPage(props: PageProps<"/rutas">) {
   ]);
 
   return (
-    <div className={`${pageShell} py-8 sm:py-10`}>
-      <header className="mb-7">
-        <h1 className="font-display text-4xl font-bold tracking-tight">
-          Rutas del corredor
-        </h1>
-        <p className="mt-1.5 max-w-[60ch] text-ink-muted">
-          Marca con la estrella las que usas a diario y las tendrás en
+    <div className={`${pageShell} py-5 sm:py-10`}>
+      <header className="mb-2">
+        <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">Rutas</h1>
+        <p className="mt-1 max-w-[60ch] text-ink-muted">
+          Toca una para ver sus buses en el mapa. Con la estrella la guardas en
           Favoritos.
         </p>
       </header>

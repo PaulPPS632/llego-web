@@ -188,6 +188,13 @@ export function MapCanvas({
   const onLoad = useCallback(
     (event: MapLibreEvent) => {
       const map = event.target;
+      // En pantallas estrechas MapLibre abre la atribución compacta y la deja
+      // tapando el pie del mapa hasta el primer arrastre. Se pliega al cargar:
+      // sigue a un toque en el botón (i).
+      map
+        .getContainer()
+        .querySelector<HTMLElement>(".maplibregl-compact-show .maplibregl-ctrl-attrib-button")
+        ?.click();
       if (!map.hasImage("bus-arrow")) {
         // SDF: una sola imagen teñida por `icon-color` sirve a los cuatro
         // colores de línea. Sin esto haría falta un sprite por color.
@@ -214,7 +221,7 @@ export function MapCanvas({
         role="status"
         className="flex h-full items-center justify-center rounded-plate border border-dashed border-hairline-strong px-4 py-8 text-center text-ink-muted"
       >
-        Tu dispositivo no puede mostrar el mapa. La lista de buses de abajo
+        Tu dispositivo no puede mostrar el mapa. La lista de buses del panel
         sigue funcionando.
       </p>
     );
@@ -265,7 +272,7 @@ export function MapCanvas({
       }}
       style={{ width: "100%", height: "100%" }}
     >
-      <NavigationControl position="top-right" showCompass={false} />
+      <NavigationControl position="bottom-left" showCompass={false} />
       <ScaleControl position="bottom-left" unit="metric" />
       {/* Antes que los buses a propósito: MapLibre pinta en orden de alta, así
           que estas capas quedan debajo. Se montan siempre, aunque vacías: la
