@@ -29,14 +29,6 @@ export function MoonIcon({ className }: IconProps) {
   );
 }
 
-export function SystemIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className={className} {...stroke}>
-      <rect x="3" y="4" width="18" height="12" rx="1.5" />
-      <path d="M9 20h6M12 16v4" />
-    </svg>
-  );
-}
 
 export function StarIcon({
   className,

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 
 import { MapShell } from "@/components/map-shell";
-import { parseDirection, parseRouteIds } from "@/lib/map-selection";
+import { MAP_COOKIE, parseDirection, parseRouteIds } from "@/lib/map-selection";
 import { listFavoriteRouteIds, listRoutes } from "@/lib/routes";
 
 export const metadata: Metadata = {
@@ -12,17 +13,22 @@ export const metadata: Metadata = {
 /**
  * La selección se lee en el servidor para que un enlace compartido llegue con
  * las rutas ya pintadas en el primer HTML. A partir de ahí la mantiene el
- * cliente con replaceState, sin volver a pedir el catálogo.
+ * cliente con replaceState (y la cookie), sin volver a pedir el catálogo.
  */
 export default async function MapPage(props: PageProps<"/mapa">) {
-  const [params, routes, favoriteIds] = await Promise.all([
+  const [params, cookieStore, routes, favoriteIds] = await Promise.all([
     props.searchParams,
+    cookies(),
     listRoutes(),
     listFavoriteRouteIds(),
   ]);
 
-  const selected = parseRouteIds(params.rutas, routes);
-  // Sin selección explícita, las favoritas son la mejor apuesta de qué mirar.
+  // Manda la URL (un enlace o una fila de Rutas); sin ella, lo último que se
+  // miró, para que ir a otra pestaña y volver no obligue a elegir de nuevo.
+  const saved = new URLSearchParams(cookieStore.get(MAP_COOKIE)?.value ?? "");
+  const source = params.rutas ? params : Object.fromEntries(saved);
+  const selected = parseRouteIds(source.rutas, routes);
+  // Sin nada de eso, las favoritas son la mejor apuesta de qué mirar.
   const initialRouteIds =
     selected.length > 0 ? selected : [...favoriteIds].slice(0, 3);
 
@@ -33,7 +39,7 @@ export default async function MapPage(props: PageProps<"/mapa">) {
         routes={routes}
         favoriteRouteIds={[...favoriteIds]}
         initialRouteIds={initialRouteIds}
-        initialDirection={parseDirection(params.sentido)}
+        initialDirection={parseDirection(selected.length > 0 ? source.sentido : params.sentido)}
       />
     </>
   );

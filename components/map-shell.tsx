@@ -9,7 +9,13 @@ import { MapNearMe } from "@/components/map-near-me";
 import { MapRoutePicker } from "@/components/map-route-picker";
 import { DEFAULT_RADIUS, type Radius } from "@/lib/geo";
 import { geometryKey } from "@/lib/route-geometry-model";
-import { lineOf, routeColors, selectionToQuery, toggleRoute } from "@/lib/map-selection";
+import {
+  MAP_COOKIE,
+  lineOf,
+  routeColors,
+  selectionToQuery,
+  toggleRoute,
+} from "@/lib/map-selection";
 import { UNGROUPED, type RoutePlateData } from "@/lib/route-model";
 import {
   DIRECTION_LABELS,
@@ -78,10 +84,13 @@ export function MapShell({
   // re-render reenviaría las props iniciales contra el estado local.
   useEffect(() => {
     const query = selectionToQuery(selected, direction);
-    const timer = setTimeout(
-      () => window.history.replaceState(null, "", `/mapa?${query}`),
-      300,
-    );
+    const timer = setTimeout(() => {
+      window.history.replaceState(null, "", `/mapa?${query}`);
+      // Sin rutas se borra: al volver mandan otra vez las favoritas.
+      document.cookie = `${MAP_COOKIE}=${encodeURIComponent(query)}; path=/; samesite=lax; max-age=${
+        selected.length > 0 ? 60 * 60 * 24 * 365 : 0
+      }`;
+    }, 300);
     return () => clearTimeout(timer);
   }, [selected, direction]);
 

@@ -1,5 +1,18 @@
 @import "tailwindcss";
 
+/* `dark:` sigue al tema resuelto, igual que los tokens: gana `data-theme` y,
+   sin él, la preferencia del sistema. El de serie solo mira el sistema. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
 /*
  * LLEGO · sistema visual
  *

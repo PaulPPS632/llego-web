@@ -34,6 +34,14 @@ export function parseRouteIds(raw: Param, catalog: RoutePlateData[]): string[] {
     .map((route) => route.id);
 }
 
+/**
+ * Última selección del mapa, con el mismo formato que la URL. Sobrevive a ir
+ * a Rutas o Favoritos y volver, y a cerrar el navegador: quien sigue un bus
+ * suele mirar las mismas rutas cada día. Va en cookie y no en localStorage
+ * para que el servidor pinte el mapa con ellas desde el primer HTML.
+ */
+export const MAP_COOKIE = "llego-mapa";
+
 export function parseDirection(raw: Param): Direction {
   return first(raw) === "2" ? 2 : 1;
 }
