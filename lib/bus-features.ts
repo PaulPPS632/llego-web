@@ -71,7 +71,6 @@ export function toFeatureCollection(frames: Iterable<BusFrame>): BusFeatureColle
         color: frame.color,
         plate: frame.plate,
         bearing: frame.bearing ?? 0,
-        hasBearing: frame.bearing !== null,
       },
     })),
   };

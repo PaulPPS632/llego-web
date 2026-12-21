@@ -98,31 +98,17 @@ const SHAPE_OFFSET: DataDrivenPropertyValueSpecification<number> = [
 export function busLayers(theme: Theme): LayerProps[] {
   return [
     {
-      id: "buses-halo",
-      type: "circle",
-      source: BUS_SOURCE_ID,
-      paint: {
-        "circle-color": ["get", "color"],
-        "circle-stroke-color": BUS_HALO[theme],
-        "circle-stroke-width": 2,
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 4, 14, 7, 17, 11],
-        "circle-opacity": 0.95,
-      },
-    },
-    {
-      id: "buses-arrow",
+      id: "buses",
       type: "symbol",
       source: BUS_SOURCE_ID,
-      filter: ["==", ["get", "hasBearing"], true],
       layout: {
-        "icon-image": "bus-arrow",
+        "icon-image": ["concat", BUS_IMAGE, ["get", "color"]],
         "icon-rotate": ["get", "bearing"],
         "icon-rotation-alignment": "map",
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.4, 14, 0.6, 17, 0.9],
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.42, 13, 0.7, 16, 1.1, 17, 1.3],
       },
-      paint: { "icon-color": BUS_HALO[theme] },
     },
     {
       id: "buses-label",
@@ -135,7 +121,8 @@ export function busLayers(theme: Theme): LayerProps[] {
         // otra fuente haría desaparecer la etiqueta al cambiar de tema.
         "text-font": ["Noto Sans Regular"],
         "text-size": 11,
-        "text-offset": [0, 1.4],
+        // Debajo del bus aunque vaya de norte a sur, que es cuando más mide.
+        "text-offset": [0, 2.4],
         "text-allow-overlap": false,
       },
       paint: {
@@ -173,27 +160,98 @@ export function locationLayers(): LayerProps[] {
   ];
 }
 
+/** Prefijos de las imágenes que se dibujan al vuelo, una por color de línea. */
+export const BUS_IMAGE = "bus-";
+export const STOP_IMAGE = "paradero-";
+
+/** Las imágenes se dibujan al doble y MapLibre las muestra a la mitad: nítidas
+ *  en pantallas densas, que en un teléfono son todas. */
+export const MARKER_PIXEL_RATIO = 2;
+
 /**
- * Flecha de bus como imagen SDF: una sola imagen sirve para todos los colores
- * de línea, porque `icon-color` la tiñe. Sin SDF haría falta un sprite por color.
+ * Dibuja la imagen que MapLibre pide por `styleimagemissing`: `bus-#D92D20` o
+ * `paradero-#D92D20`. A todo color y no SDF, porque llevan dos tonos
+ * (carrocería y lunas, pin y centro) que un SDF no da. Solo se dibujan los
+ * colores que aparecen: cuatro líneas, ocho imágenes.
  */
-export function arrowImage(size = 24): ImageData {
+export function markerImage(id: string, theme: Theme): ImageData | null {
+  const kind = id.startsWith(BUS_IMAGE) ? "bus" : id.startsWith(STOP_IMAGE) ? "stop" : null;
+  if (!kind) return null;
+  const color = id.slice((kind === "bus" ? BUS_IMAGE : STOP_IMAGE).length);
+  const outline = BUS_HALO[theme];
+
+  // Medidas lógicas: el bus mira al norte (rumbo 0) y el pin apoya la punta
+  // en el borde inferior, que es donde se ancla.
+  const [width, height] = kind === "bus" ? [24, 42] : [22, 28];
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("No se pudo dibujar el icono del bus");
+  canvas.width = width * MARKER_PIXEL_RATIO;
+  canvas.height = height * MARKER_PIXEL_RATIO;
+  const c = canvas.getContext("2d");
+  if (!c) return null;
+  c.scale(MARKER_PIXEL_RATIO, MARKER_PIXEL_RATIO);
+  c.lineJoin = "round";
 
-  context.fillStyle = "#000000";
-  context.beginPath();
-  context.moveTo(size / 2, size * 0.15);
-  context.lineTo(size * 0.82, size * 0.85);
-  context.lineTo(size / 2, size * 0.66);
-  context.lineTo(size * 0.18, size * 0.85);
-  context.closePath();
-  context.fill();
+  if (kind === "bus") {
+    // Visto desde arriba, como en las apps de taxi, para que el giro diga
+    // hacia dónde va. Lo que lo hace leerse como bus y no como un rectángulo:
+    // los espejos que asoman delante y el parabrisas oscuro, que es lo único
+    // oscuro: sin luneta trasera, el frente no se confunde con la cola.
+    c.translate(4, 3);
+    const w = 16;
+    const l = 36;
+    c.fillStyle = outline;
+    c.beginPath();
+    c.roundRect(-2.5, 5, w + 5, 2.5, 1);
+    c.fill();
 
-  return context.getImageData(0, 0, size, size);
+    c.beginPath();
+    c.roundRect(0, 0, w, l, [5, 5, 3, 3]);
+    c.fillStyle = color;
+    c.fill();
+    c.lineWidth = 1.5;
+    c.strokeStyle = outline;
+    c.stroke();
+
+    const glass = "rgba(16, 18, 30, 0.82)";
+    c.fillStyle = glass;
+    c.beginPath();
+    c.roundRect(2, 2.5, w - 4, 6, [3.5, 3.5, 1, 1]);
+    c.fill();
+
+    // Techo un tono más claro y el equipo de aire encima.
+    c.fillStyle = "rgba(255, 255, 255, 0.2)";
+    c.beginPath();
+    c.roundRect(2.5, 11, w - 5, l - 16.5, 1.5);
+    c.fill();
+    c.fillStyle = "rgba(255, 255, 255, 0.9)";
+    c.strokeStyle = glass;
+    c.lineWidth = 0.75;
+    c.beginPath();
+    c.roundRect(4.5, 16, w - 9, 9, 1.5);
+    c.fill();
+    c.stroke();
+  } else {
+    // Pin de ubicación: cabeza redonda y punta sobre el paradero.
+    c.translate(2, 1.5);
+    c.beginPath();
+    c.moveTo(9, 25);
+    c.bezierCurveTo(5.5, 20.5, 0, 15, 0, 9);
+    c.arc(9, 9, 9, Math.PI, 2 * Math.PI);
+    c.bezierCurveTo(18, 15, 12.5, 20.5, 9, 25);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+    c.lineWidth = 1.5;
+    c.strokeStyle = outline;
+    c.stroke();
+
+    c.beginPath();
+    c.arc(9, 9, 3.5, 0, 2 * Math.PI);
+    c.fillStyle = outline;
+    c.fill();
+  }
+
+  return c.getImageData(0, 0, canvas.width, canvas.height);
 }
 
 /**
@@ -244,17 +302,17 @@ export function routeShapeLayers(theme: Theme): LayerProps[] {
 export function routeStopLayers(theme: Theme): LayerProps[] {
   return [
     {
-      id: "paraderos-punto",
-      type: "circle",
+      id: "paraderos-pin",
+      type: "symbol",
       source: STOP_SOURCE_ID,
       minzoom: STOP_MIN_ZOOM,
-      paint: {
-        "circle-color": SHAPE_CASING[theme],
-        "circle-stroke-color": ["get", "color"],
-        "circle-stroke-width": 1.5,
-        // La mitad del bus en cada parada de la interpolacion (comparar con
-        // busLayers, mas arriba en este archivo).
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2, 15, 3.5, 17, 5],
+      layout: {
+        "icon-image": ["concat", STOP_IMAGE, ["get", "color"]],
+        "icon-anchor": "bottom",
+        "icon-allow-overlap": true,
+        // Que los pines no escondan los nombres de calles del mapa base.
+        "icon-ignore-placement": true,
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.55, 15, 0.8, 17, 1],
       },
     },
     {
@@ -267,8 +325,9 @@ export function routeStopLayers(theme: Theme): LayerProps[] {
         // Obligatorio: el estilo `dark` de OpenFreeMap solo trae esta fuente.
         "text-font": ["Noto Sans Regular"],
         "text-size": 10,
-        "text-variable-anchor": ["top", "bottom", "left", "right"],
-        "text-radial-offset": 0.7,
+        // Al costado de la cabeza del pin, como en Google Maps; si choca con
+        // otro rótulo, al otro lado.
+        "text-variable-anchor-offset": ["left", [1.1, -1.6], "right", [-1.1, -1.6]],
         "text-allow-overlap": false,
         "text-optional": true,
       },

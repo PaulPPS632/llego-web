@@ -33,9 +33,10 @@ import {
   SHAPE_SOURCE_ID,
   STOP_SOURCE_ID,
   STYLE_URLS,
-  arrowImage,
+  MARKER_PIXEL_RATIO,
   busLayers,
   locationLayers,
+  markerImage,
   routeShapeLayers,
   routeStopLayers,
   type Theme,
@@ -169,7 +170,12 @@ export function MapCanvas({
       target.current,
       (Date.now() - tweenStart.current) / TWEEN_MS,
     ).reduce((map, frame) => map.set(frame.key, frame), new window.Map<string, BusFrame>());
-    target.current = busFrames(snapshots, colors, fallbackColor);
+    const next = busFrames(snapshots, colors, fallbackColor);
+    // Parado, el bus llega sin rumbo: conserva el último en vez de girar al norte.
+    for (const frame of next.values()) {
+      frame.bearing ??= previous.current.get(frame.key)?.bearing ?? null;
+    }
+    target.current = next;
     tweenStart.current = Date.now();
   }, [snapshots, colors, fallbackColor]);
 
@@ -206,6 +212,23 @@ export function MapCanvas({
     };
   }, [ready, paint, snapshots]);
 
+  // Buses y paraderos se dibujan al vuelo, uno por color de línea, la primera
+  // vez que una capa los pide. Va en el ref y no en `onLoad` porque los
+  // paraderos pueden pedirse antes de que el mapa termine de cargar; desde la
+  // v6 un listener de `styleimagemissing` ya no alcanza a resolverlos. Al
+  // cambiar de tema el mapa se remonta y se redibujan con el borde nuevo.
+  const attachMap = useCallback(
+    (ref: MapRef | null) => {
+      mapRef.current = ref;
+      const map = ref?.getMap();
+      map?.setMissingStyleImageResolver(async (id) => {
+        const image = map.hasImage(id) ? null : markerImage(id, theme);
+        if (image) map.addImage(id, image, { pixelRatio: MARKER_PIXEL_RATIO });
+      });
+    },
+    [theme],
+  );
+
   const onLoad = useCallback(
     (event: MapLibreEvent) => {
       const map = event.target;
@@ -216,15 +239,6 @@ export function MapCanvas({
         .getContainer()
         .querySelector<HTMLElement>(".maplibregl-compact-show .maplibregl-ctrl-attrib-button")
         ?.click();
-      if (!map.hasImage("bus-arrow")) {
-        // SDF: una sola imagen teñida por `icon-color` sirve a los cuatro
-        // colores de línea. Sin esto haría falta un sprite por color.
-        try {
-          map.addImage("bus-arrow", arrowImage(), { sdf: true });
-        } catch {
-          // Sin icono quedan los círculos de color, que ya identifican la ruta.
-        }
-      }
       map.setPaintProperty("background", "background-color", MAP_BACKDROP[theme]);
       setReady(true);
       paint();
@@ -256,7 +270,7 @@ export function MapCanvas({
       // siguen llegando). El precio es volver a pedir los teselados, que en un
       // cambio de tema es algo que pasa una vez cada mucho.
       key={theme}
-      ref={mapRef}
+      ref={attachMap}
       mapStyle={STYLE_URLS[theme]}
       initialViewState={view}
       onMoveEnd={(event) => {
